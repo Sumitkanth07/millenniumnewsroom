@@ -32,14 +32,6 @@ class AppServiceProvider extends ServiceProvider
         }
 
         View::composer('*', function ($view) {
-            static $shared = null;
-
-            if ($shared !== null) {
-                $view->with($shared);
-
-                return;
-            }
-
             try {
                 if (app()->environment('testing')) {
                     throw new \RuntimeException;
@@ -85,13 +77,28 @@ class AppServiceProvider extends ServiceProvider
                         ->where('seoable_id', 0)
                         ->first();
 
-                    // If not found, check bound parameters in reverse so specific models (e.g. Blog) take precedence over parent models (e.g. Category)
+                    // If not found, check bound parameters
                     if (!$seo && request()->route()) {
-                        foreach (array_reverse(request()->route()->parameters()) as $param) {
-                            if ($param instanceof \Illuminate\Database\Eloquent\Model && method_exists($param, 'seoSetting')) {
-                                if ($param->seoSetting) {
-                                    $seo = $param->seoSetting;
-                                    break;
+                        $params = request()->route()->parameters();
+                        
+                        // If viewing a specific Blog post, only check the Blog model's own seoSetting
+                        $blogModel = null;
+                        foreach ($params as $param) {
+                            if ($param instanceof \App\Models\Blog) {
+                                $blogModel = $param;
+                                break;
+                            }
+                        }
+
+                        if ($blogModel) {
+                            $seo = $blogModel->seoSetting;
+                        } else {
+                            foreach (array_reverse($params) as $param) {
+                                if ($param instanceof \Illuminate\Database\Eloquent\Model && method_exists($param, 'seoSetting')) {
+                                    if ($param->seoSetting) {
+                                        $seo = $param->seoSetting;
+                                        break;
+                                    }
                                 }
                             }
                         }
@@ -100,6 +107,7 @@ class AppServiceProvider extends ServiceProvider
             } catch (\Throwable $e) {
                 $seo = null;
             }
+
 
             if ($seo) {
                 if ($seo->meta_title) {

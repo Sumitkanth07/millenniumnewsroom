@@ -81,6 +81,9 @@ class BlogController extends Controller
 
             'ogImage' => $image,
 
+            'twitterImage' => $image,
+
+
             'articlePublishedTime' => optional($blog->published_at)->toAtomString(),
 
             'articleModifiedTime' => optional($blog->updated_at)->toAtomString(),
