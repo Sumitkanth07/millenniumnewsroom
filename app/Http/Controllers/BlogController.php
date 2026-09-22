@@ -30,14 +30,22 @@ class BlogController extends Controller
 
     public function show(Category $category, Blog $blog)
     {
-        abort_unless($blog->is_published && (!$blog->published_at || $blog->published_at->isPast()), 404);
-        abort_unless((int) $blog->category_id === (int) $category->id, 404);
+        abort_unless($blog->is_published, 404);
+        if ($blog->published_at && $blog->published_at->isFuture()) {
+            abort(404);
+        }
+
+        // If category slug in URL doesn't match blog's actual category, redirect 301 to official canonical URL
+        if ($blog->category && (int) $blog->category_id !== (int) $category->id) {
+            return redirect()->to($blog->publicUrl(), 301);
+        }
 
         $blog->load(['category', 'author', 'tags', 'seoSetting']);
         $canonicalUrl = $blog->canonical_url ?: $this->absoluteUrl(route('blog.category.show', [
             'category' => $blog->category?->slug ?: 'news',
             'blog' => $blog->slug,
         ], false));
+
         $description = $blog->meta_description ?: ($blog->excerpt ?: (string) str($blog->content)->stripTags()->limit(160));
         $rawImage = $blog->featured_image ?: $blog->image;
         if (!$rawImage && !empty($blog->gallery_images) && is_array($blog->gallery_images) && count($blog->gallery_images) > 0) {

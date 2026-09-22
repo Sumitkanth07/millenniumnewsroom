@@ -71,28 +71,31 @@ class AppServiceProvider extends ServiceProvider
             $seo = null;
             try {
                 if ($hasSettings && Schema::hasTable('seo_settings')) {
-                    $path = '/' . trim(request()->path(), '/');
-                    // Check path first
-                    $seo = \App\Models\SeoSetting::where('seoable_type', 'Path:' . $path)
-                        ->where('seoable_id', 0)
-                        ->first();
-
-                    // If not found, check bound parameters
-                    if (!$seo && request()->route()) {
-                        $params = request()->route()->parameters();
-                        
-                        // If viewing a specific Blog post, only check the Blog model's own seoSetting
-                        $blogModel = null;
-                        foreach ($params as $param) {
-                            if ($param instanceof \App\Models\Blog) {
-                                $blogModel = $param;
-                                break;
-                            }
+                    $route = request()->route();
+                    $params = $route ? $route->parameters() : [];
+                    
+                    // Check if this request is for a Blog article
+                    $blogModel = null;
+                    foreach ($params as $param) {
+                        if ($param instanceof \App\Models\Blog) {
+                            $blogModel = $param;
+                            break;
                         }
+                    }
 
-                        if ($blogModel) {
-                            $seo = $blogModel->seoSetting;
-                        } else {
+                    if ($blogModel) {
+                        // For Blog articles, ONLY use the Blog's own seoSetting if present.
+                        // Do NOT fall back to Path or Category SEO settings for individual articles.
+                        $seo = $blogModel->seoSetting;
+                    } else {
+                        $path = '/' . trim(request()->path(), '/');
+                        // Check path first
+                        $seo = \App\Models\SeoSetting::where('seoable_type', 'Path:' . $path)
+                            ->where('seoable_id', 0)
+                            ->first();
+
+                        // If not found, check bound parameters
+                        if (!$seo && $route) {
                             foreach (array_reverse($params) as $param) {
                                 if ($param instanceof \Illuminate\Database\Eloquent\Model && method_exists($param, 'seoSetting')) {
                                     if ($param->seoSetting) {
@@ -107,7 +110,6 @@ class AppServiceProvider extends ServiceProvider
             } catch (\Throwable $e) {
                 $seo = null;
             }
-
 
             if ($seo) {
                 if ($seo->meta_title) {
@@ -131,7 +133,7 @@ class AppServiceProvider extends ServiceProvider
                 }
 
                 $shareImage = $seo->og_image;
-                if ($shareImage && empty($shared['ogImage'])) {
+                if ($shareImage) {
                     $localPath = ltrim(parse_url($shareImage, PHP_URL_PATH) ?? '', '/');
                     $localPathClean = preg_replace('#^public/#i', '', $localPath);
                     $exists = file_exists(public_path($localPath)) || file_exists(public_path($localPathClean));
@@ -143,7 +145,6 @@ class AppServiceProvider extends ServiceProvider
                         $shared['ogImage'] = $shareImage;
                     }
                 }
-
 
                 // Retrieve Twitter overrides from JSON data
                 if (is_array($seo->schema_data)) {
@@ -180,19 +181,40 @@ class AppServiceProvider extends ServiceProvider
                 $blog = $viewVariables['blog'];
                 $fallbackTitle = $blog->title;
                 $fallbackDescription = $blog->excerpt ?: (string) str($blog->content)->stripTags()->limit(155);
-                if (empty($shared['ogImage']) && empty($viewVariables['ogImage'])) {
-                    $blogImg = $blog->featured_image ?: $blog->image;
-                    if ($blogImg) {
-                        $cleanBlogImg = ltrim($blogImg, '/');
-                        if (!str_starts_with($cleanBlogImg, 'http://') && !str_starts_with($cleanBlogImg, 'https://')) {
-                            if (str_starts_with($cleanBlogImg, 'public/')) {
-                                $cleanBlogImg = substr($cleanBlogImg, 7);
+                
+                // If viewing a Blog article, ensure ogImage and twitterImage correspond to the blog article unless overridden by custom blog $seo
+                if (empty($shared['ogImage'])) {
+                    if (!empty($viewVariables['ogImage'])) {
+                        $shared['ogImage'] = $viewVariables['ogImage'];
+                    } else {
+                        $blogImg = $blog->featured_image ?: $blog->image;
+                        if ($blogImg) {
+                            $cleanBlogImg = ltrim($blogImg, '/');
+                            if (!str_starts_with($cleanBlogImg, 'http://') && !str_starts_with($cleanBlogImg, 'https://')) {
+                                if (str_starts_with($cleanBlogImg, 'public/')) {
+                                    $cleanBlogImg = substr($cleanBlogImg, 7);
+                                }
+                                $cleanBlogImg = url(asset($cleanBlogImg));
                             }
-                            $cleanBlogImg = url(asset($cleanBlogImg));
+                            $shared['ogImage'] = $cleanBlogImg;
                         }
-                        $shared['ogImage'] = $cleanBlogImg;
-                        $shared['twitterImage'] = $cleanBlogImg;
                     }
+                }
+
+                if (empty($shared['twitterImage'])) {
+                    if (!empty($viewVariables['twitterImage'])) {
+                        $shared['twitterImage'] = $viewVariables['twitterImage'];
+                    } elseif (!empty($shared['ogImage'])) {
+                        $shared['twitterImage'] = $shared['ogImage'];
+                    }
+                }
+
+                if (empty($shared['ogTitle'])) {
+                    $shared['ogTitle'] = $viewVariables['ogTitle'] ?? ($blog->meta_title ?: $blog->title);
+                }
+
+                if (empty($shared['ogDescription'])) {
+                    $shared['ogDescription'] = $viewVariables['ogDescription'] ?? ($blog->meta_description ?: $fallbackDescription);
                 }
             } elseif (isset($viewVariables['page']) && $viewVariables['page'] instanceof \App\Models\Page) {
                 $page = $viewVariables['page'];
@@ -209,26 +231,26 @@ class AppServiceProvider extends ServiceProvider
             }
 
             // Merge shared/overridden values
-            $title = $shared['metaTitle'] ?? $viewVariables['metaTitle'] ?? null;
+            $title = $viewVariables['metaTitle'] ?? $shared['metaTitle'] ?? null;
             if (empty($title)) {
                 $title = $fallbackTitle ? ($fallbackTitle . ' | ' . $shared['siteName']) : $shared['siteTitle'];
             }
             $shared['metaTitle'] = $title;
 
-            $desc = $shared['metaDescription'] ?? $viewVariables['metaDescription'] ?? null;
+            $desc = $viewVariables['metaDescription'] ?? $shared['metaDescription'] ?? null;
             if (empty($desc)) {
                 $desc = $fallbackDescription ?: $shared['tagline'];
             }
             $shared['metaDescription'] = (string) str($desc)->stripTags()->limit(155);
 
-            $canonical = $shared['canonicalUrl'] ?? $viewVariables['canonicalUrl'] ?? null;
+            $canonical = $viewVariables['canonicalUrl'] ?? $shared['canonicalUrl'] ?? null;
             if (empty($canonical)) {
                 $canonical = request()->url();
             }
             $shared['canonicalUrl'] = $canonical;
             $shared['canonical'] = $canonical;
 
-            $robots = $shared['robotsMeta'] ?? $viewVariables['robotsMeta'] ?? null;
+            $robots = $viewVariables['robotsMeta'] ?? $shared['robotsMeta'] ?? null;
             if (empty($robots)) {
                 $robots = 'index,follow,max-image-preview:large';
             }
