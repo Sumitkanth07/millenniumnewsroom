@@ -112,7 +112,7 @@ class MediaEmbedSanitizer
         foreach ($patterns as $pattern) {
             $html = preg_replace_callback($pattern, function ($matches) {
                 $videoId = $matches[1];
-                return '<div class="media-embed-responsive youtube-embed"><iframe src="https://www.youtube-nocookie.com/embed/' . $videoId . '" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen loading="lazy"></iframe></div>';
+                return '<div class="media-embed-responsive youtube-embed"><iframe src="https://www.youtube-nocookie.com/embed/' . $videoId . '" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen loading="lazy" decoding="async"></iframe></div>';
             }, $html);
         }
 
@@ -159,9 +159,13 @@ class MediaEmbedSanitizer
             if (!preg_match('/loading=["\']/i', $attrString)) {
                 $attrString .= ' loading="lazy"';
             }
+            if (!preg_match('/decoding=["\']/i', $attrString)) {
+                $attrString .= ' decoding="async"';
+            }
 
             return "<iframe{$attrString}></iframe>";
         }, $html);
+
 
         return $html;
     }

@@ -53,15 +53,25 @@
 
     @php
         $appUrl = rtrim(config('app.url'), '/');
-        $shareImage = $ogImage ?? ($logo ? url(asset($logo)) : null);
-        if ($shareImage && !str_starts_with($shareImage, 'http://') && !str_starts_with($shareImage, 'https://')) {
-            $cleanShare = ltrim($shareImage, '/');
-            if (!str_starts_with($cleanShare, 'public/')) {
-                $cleanShare = 'public/' . $cleanShare;
+        $rawShareImage = $ogImage ?? ($logo ? asset($logo) : null);
+        if ($rawShareImage) {
+            if (str_starts_with($rawShareImage, 'http://') || str_starts_with($rawShareImage, 'https://')) {
+                $shareImage = $rawShareImage;
+            } else {
+                $cleanShare = ltrim($rawShareImage, '/');
+                if (str_starts_with($cleanShare, 'public/')) {
+                    $cleanShare = substr($cleanShare, 7);
+                }
+                $shareImage = url(asset($cleanShare));
             }
-            $shareImage = $appUrl . '/' . $cleanShare;
+        } else {
+            $shareImage = null;
         }
-        $shareImageSecure = $shareImage ? preg_replace('#^http://#i', 'https://', $shareImage) : null;
+
+        if ($shareImage && (app()->environment('production') || str_starts_with((string) config('app.url'), 'https://'))) {
+            $shareImage = preg_replace('#^http://#i', 'https://', $shareImage);
+        }
+        $shareImageSecure = $shareImage;
         
         $shareImageMime = 'image/jpeg';
         if ($shareImage) {
@@ -90,6 +100,24 @@
             $logoMime = 'image/svg+xml';
         } elseif ($logoExt === 'ico') {
             $logoMime = 'image/x-icon';
+        }
+
+        $rawTwitter = $twitterImage ?? $shareImage;
+        if ($rawTwitter) {
+            if (str_starts_with($rawTwitter, 'http://') || str_starts_with($rawTwitter, 'https://')) {
+                $finalTwitterImg = $rawTwitter;
+            } else {
+                $cleanTw = ltrim($rawTwitter, '/');
+                if (str_starts_with($cleanTw, 'public/')) {
+                    $cleanTw = substr($cleanTw, 7);
+                }
+                $finalTwitterImg = url(asset($cleanTw));
+            }
+            if (app()->environment('production') || str_starts_with((string) config('app.url'), 'https://')) {
+                $finalTwitterImg = preg_replace('#^http://#i', 'https://', $finalTwitterImg);
+            }
+        } else {
+            $finalTwitterImg = null;
         }
     @endphp
 
@@ -140,8 +168,8 @@
         <meta property="og:image:alt" content="{{ $metaTitle ?? $siteTitle }}">
     @endif
 
-    @if(isset($twitterImage) || $shareImage)
-        <meta name="twitter:image" content="{{ $twitterImage ?? $shareImage }}">
+    @if($finalTwitterImg)
+        <meta name="twitter:image" content="{{ $finalTwitterImg }}">
     @endif
 
     <link rel="preload" href="{{ asset('css/news.css') }}?v={{ $assetVersion }}" as="style">
@@ -629,34 +657,60 @@
 
     @stack('scripts')
 
-    <!-- Advertisement Impression / Lazy Load Tracker -->
+    <!-- Smart Progressive Content & Ad Observer (rootMargin: 300px 0px) -->
     <script>
     document.addEventListener('DOMContentLoaded', () => {
-        const observer = new IntersectionObserver((entries, obs) => {
-            entries.forEach(entry => {
-                if (entry.isIntersecting) {
-                    const wrapper = entry.target;
-                    obs.unobserve(wrapper);
-                    
-                    const template = wrapper.querySelector('template');
-                    if (template) {
-                        const clone = template.content.cloneNode(true);
-                        wrapper.replaceChildren(clone);
+        // 1. Progressive Image & Embed Observer (Loads content 300px before user reaches it)
+        if ('IntersectionObserver' in window) {
+            const mediaObserver = new IntersectionObserver((entries, observer) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        const el = entry.target;
+                        if (el.dataset.src) {
+                            el.src = el.dataset.src;
+                            el.removeAttribute('data-src');
+                        }
+                        if (el.dataset.srcset) {
+                            el.srcset = el.dataset.srcset;
+                            el.removeAttribute('data-srcset');
+                        }
+                        observer.unobserve(el);
                     }
-                    
-                    const adId = wrapper.dataset.adId;
-                    if (adId) {
-                        fetch(`/ads/track-view/${adId}`)
-                            .catch(err => console.error('Ad tracking failed:', err));
-                    }
-                }
-            });
-        }, { threshold: 0.1 });
+                });
+            }, { rootMargin: '300px 0px' });
 
-        document.querySelectorAll('.portal-ad-wrapper').forEach(el => {
-            observer.observe(el);
-        });
+            document.querySelectorAll('img[data-src], iframe[data-src]').forEach(el => {
+                mediaObserver.observe(el);
+            });
+
+            // 2. Progressive Advertisement Hydration (300px ahead to eliminate CLS & wait time)
+            const adObserver = new IntersectionObserver((entries, obs) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        const wrapper = entry.target;
+                        obs.unobserve(wrapper);
+                        
+                        const template = wrapper.querySelector('template');
+                        if (template) {
+                            const clone = template.content.cloneNode(true);
+                            wrapper.replaceChildren(clone);
+                        }
+                        
+                        const adId = wrapper.dataset.adId;
+                        if (adId) {
+                            fetch(`/ads/track-view/${adId}`)
+                                .catch(err => console.error('Ad tracking failed:', err));
+                        }
+                    }
+                });
+            }, { rootMargin: '300px 0px', threshold: 0.01 });
+
+            document.querySelectorAll('.portal-ad-wrapper').forEach(el => {
+                adObserver.observe(el);
+            });
+        }
     });
     </script>
+
 </body>
 </html>

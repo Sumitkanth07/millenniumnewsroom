@@ -85,12 +85,14 @@ class AppServiceProvider extends ServiceProvider
                         ->where('seoable_id', 0)
                         ->first();
 
-                    // If not found, check bound parameters
+                    // If not found, check bound parameters in reverse so specific models (e.g. Blog) take precedence over parent models (e.g. Category)
                     if (!$seo && request()->route()) {
-                        foreach (request()->route()->parameters() as $param) {
+                        foreach (array_reverse(request()->route()->parameters()) as $param) {
                             if ($param instanceof \Illuminate\Database\Eloquent\Model && method_exists($param, 'seoSetting')) {
-                                $seo = $param->seoSetting;
-                                break;
+                                if ($param->seoSetting) {
+                                    $seo = $param->seoSetting;
+                                    break;
+                                }
                             }
                         }
                     }
@@ -121,7 +123,7 @@ class AppServiceProvider extends ServiceProvider
                 }
 
                 $shareImage = $seo->og_image;
-                if ($shareImage) {
+                if ($shareImage && empty($shared['ogImage'])) {
                     $localPath = ltrim(parse_url($shareImage, PHP_URL_PATH) ?? '', '/');
                     $localPathClean = preg_replace('#^public/#i', '', $localPath);
                     $exists = file_exists(public_path($localPath)) || file_exists(public_path($localPathClean));
@@ -133,6 +135,7 @@ class AppServiceProvider extends ServiceProvider
                         $shared['ogImage'] = $shareImage;
                     }
                 }
+
 
                 // Retrieve Twitter overrides from JSON data
                 if (is_array($seo->schema_data)) {
@@ -174,12 +177,13 @@ class AppServiceProvider extends ServiceProvider
                     if ($blogImg) {
                         $cleanBlogImg = ltrim($blogImg, '/');
                         if (!str_starts_with($cleanBlogImg, 'http://') && !str_starts_with($cleanBlogImg, 'https://')) {
-                            if (!str_starts_with($cleanBlogImg, 'public/')) {
-                                $cleanBlogImg = 'public/' . $cleanBlogImg;
+                            if (str_starts_with($cleanBlogImg, 'public/')) {
+                                $cleanBlogImg = substr($cleanBlogImg, 7);
                             }
-                            $cleanBlogImg = rtrim((string) config('app.url'), '/') . '/' . $cleanBlogImg;
+                            $cleanBlogImg = url(asset($cleanBlogImg));
                         }
                         $shared['ogImage'] = $cleanBlogImg;
+                        $shared['twitterImage'] = $cleanBlogImg;
                     }
                 }
             } elseif (isset($viewVariables['page']) && $viewVariables['page'] instanceof \App\Models\Page) {

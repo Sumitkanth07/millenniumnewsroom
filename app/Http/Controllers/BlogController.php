@@ -39,7 +39,17 @@ class BlogController extends Controller
             'blog' => $blog->slug,
         ], false));
         $description = $blog->meta_description ?: ($blog->excerpt ?: (string) str($blog->content)->stripTags()->limit(160));
-        $image = $this->absoluteAsset($blog->featured_image ?: $blog->image);
+        $rawImage = $blog->featured_image ?: $blog->image;
+        if (!$rawImage && !empty($blog->gallery_images) && is_array($blog->gallery_images) && count($blog->gallery_images) > 0) {
+            $rawImage = $blog->gallery_images[0];
+        }
+        if (!$rawImage && !empty($blog->content)) {
+            if (preg_match('/<img[^>]+src=["\']([^"\']+)["\']/i', $blog->content, $imgMatch)) {
+                $rawImage = $imgMatch[1];
+            }
+        }
+        $image = $this->absoluteAsset($rawImage);
+
 
         $relatedPosts = Blog::fetchWithFallback(4, [$blog->id], $blog->category_id);
 
@@ -93,11 +103,11 @@ class BlogController extends Controller
         }
 
         $cleanPath = ltrim($path, '/');
-        if (! str_starts_with($cleanPath, 'public/')) {
-            $cleanPath = 'public/' . $cleanPath;
+        if (str_starts_with($cleanPath, 'public/')) {
+            $cleanPath = substr($cleanPath, 7);
         }
 
-        return $this->absoluteUrl($cleanPath);
+        return url(asset($cleanPath));
     }
 
     private function absoluteUrl(string $path): string
