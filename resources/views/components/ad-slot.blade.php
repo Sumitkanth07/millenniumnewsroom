@@ -26,10 +26,10 @@
 
         $style = '';
         if ($ad->width) {
-            $style .= 'min-width: ' . $ad->width . 'px; ';
+            $style .= 'max-width: 100%; width: min(100%, ' . (int) $ad->width . 'px); ';
         }
         if ($ad->height) {
-            $style .= 'min-height: ' . $ad->height . 'px; ';
+            $style .= 'min-height: ' . (int) $ad->height . 'px; ';
         }
     @endphp
 

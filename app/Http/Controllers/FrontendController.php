@@ -19,10 +19,6 @@ class FrontendController extends Controller
     public function home()
     {
         try {
-            if (app()->environment('testing')) {
-                throw new \RuntimeException;
-            }
-
             $hasBlogs = Schema::hasTable('blogs');
         } catch (\Throwable) {
             $hasBlogs = false;
@@ -31,6 +27,9 @@ class FrontendController extends Controller
         if (! $hasBlogs) {
             return view('frontend.home', [
                 'leadStory' => null,
+                'heroPosts' => collect(),
+                'mosaicPosts' => collect(),
+                'feedCards' => collect(),
                 'breakingPosts' => collect(),
                 'topHeadlines' => collect(),
                 'latestBlogs' => collect(),
@@ -38,6 +37,7 @@ class FrontendController extends Controller
                 'featuredPosts' => collect(),
                 'editorPicks' => collect(),
                 'mostRead' => collect(),
+                'popularPosts' => collect(),
                 'popularCategories' => collect(),
                 'recommendedPosts' => collect(),
                 'popularTags' => collect(),
@@ -45,7 +45,7 @@ class FrontendController extends Controller
                 'ads' => collect(),
                 'homepageSections' => collect(),
                 'metaTitle' => 'MILLENNIUM NEWSROOM | Professional News Portal',
-                'metaDescription' => 'MILLENNIUM NEWSROOM delivers business, markets and technology journalism.',
+                'metaDescription' => 'MILLENNIUM NEWSROOM delivers business, markets, technology, healthcare, politics, sports and public affairs journalism.',
             ]);
         }
 
@@ -54,8 +54,8 @@ class FrontendController extends Controller
 
             $leadStory = (clone $published)->latest('published_at')->first();
 
-            $topHeadlines = (clone $published)->latest('published_at')->take(6)->get();
-            $latestBlogs = (clone $published)->latest('published_at')->take(12)->get();
+            $topHeadlines = (clone $published)->latest('published_at')->take(8)->get();
+            $latestBlogs = (clone $published)->latest('published_at')->take(24)->get();
 
             $breakingPosts = (clone $published)->where('is_breaking', true)->latest('published_at')->take(6)->get();
             if ($breakingPosts->count() < 6) {
@@ -63,28 +63,100 @@ class FrontendController extends Controller
                 $breakingPosts = $breakingPosts->concat(Blog::fetchWithFallback(6 - $breakingPosts->count(), $used));
             }
 
-            $trendingPosts = (clone $published)->where(fn ($q) => $q->where('is_trending', true)->orWhere('views_count', '>', 0))->orderByDesc('is_trending')->orderByDesc('views_count')->latest('published_at')->take(6)->get();
+            $trendingPosts = (clone $published)
+                ->where(fn ($q) => $q->where('is_trending', true)->orWhere('views_count', '>', 0))
+                ->orderByDesc('is_trending')
+                ->orderByDesc('views_count')
+                ->latest('published_at')
+                ->take(6)
+                ->get();
             if ($trendingPosts->count() < 6) {
                 $used = $trendingPosts->pluck('id')->toArray();
                 $trendingPosts = $trendingPosts->concat(Blog::fetchWithFallback(6 - $trendingPosts->count(), $used));
             }
 
-            $featuredPosts = (clone $published)->where('is_featured', true)->latest('published_at')->take(4)->get();
-            if ($featuredPosts->count() < 4) {
+            $featuredPosts = (clone $published)->where('is_featured', true)->latest('published_at')->take(5)->get();
+            if ($featuredPosts->count() < 5) {
                 $used = $featuredPosts->pluck('id')->toArray();
-                $featuredPosts = $featuredPosts->concat(Blog::fetchWithFallback(4 - $featuredPosts->count(), $used));
+                $featuredPosts = $featuredPosts->concat(Blog::fetchWithFallback(5 - $featuredPosts->count(), $used));
             }
 
-            $editorPicks = (clone $published)->where('is_featured', true)->orderByDesc('views_count')->take(6)->get();
-            if ($editorPicks->count() < 6) {
-                $used = $editorPicks->pluck('id')->toArray();
-                $editorPicks = $editorPicks->concat(Blog::fetchWithFallback(6 - $editorPicks->count(), $used));
+            // Hero Slider: up to 5 featured/latest stories
+            $heroPosts = $featuredPosts->concat($topHeadlines)->unique('id')->sortByDesc('published_at')->values()->take(5);
+            $heroIds = $heroPosts->pluck('id')->all();
+
+            // Fresh News Feed Mosaic (5 posts): prioritize stories not already shown in Hero Slider
+            $mosaicPosts = $latestBlogs->reject(fn ($p) => in_array($p->id, $heroIds, true))->values()->take(5);
+            if ($mosaicPosts->count() < 5) {
+                $extra = Blog::fetchWithFallback(5 - $mosaicPosts->count(), $mosaicPosts->pluck('id')->all());
+                $mosaicPosts = $mosaicPosts->concat($extra)->unique('id')->values()->take(5);
+            }
+            $mosaicIds = $mosaicPosts->pluck('id')->all();
+
+            // Fresh News Feed Cards (4 real posts from diverse categories, zero hardcoded fake cards)
+            $usedPrimaryIds = array_unique(array_merge($heroIds, $mosaicIds));
+            $feedPool = $latestBlogs->reject(fn ($p) => in_array($p->id, $usedPrimaryIds, true))->values();
+            if ($feedPool->count() < 4) {
+                $feedPool = $latestBlogs->reject(fn ($p) => in_array($p->id, $mosaicIds, true))->values();
+            }
+            $feedCards = collect();
+            $pickedCategories = [];
+            foreach ($feedPool as $candidate) {
+                $catId = $candidate->category_id ?? 0;
+                if (!in_array($catId, $pickedCategories, true)) {
+                    $feedCards->push($candidate);
+                    $pickedCategories[] = $catId;
+                }
+                if ($feedCards->count() >= 4) {
+                    break;
+                }
+            }
+            if ($feedCards->count() < 4) {
+                $alreadyFeedIds = $feedCards->pluck('id')->all();
+                foreach ($feedPool as $candidate) {
+                    if (!in_array($candidate->id, $alreadyFeedIds, true)) {
+                        $feedCards->push($candidate);
+                        $alreadyFeedIds[] = $candidate->id;
+                    }
+                    if ($feedCards->count() >= 4) {
+                        break;
+                    }
+                }
+            }
+            $feedCardIds = $feedCards->pluck('id')->all();
+
+            // Editor's Picks (4 featured/high-value stories distinct from mosaic where possible)
+            $editorPicks = (clone $published)
+                ->where('is_featured', true)
+                ->whereNotIn('id', $mosaicIds)
+                ->orderByDesc('views_count')
+                ->latest('published_at')
+                ->take(4)
+                ->get();
+            if ($editorPicks->count() < 4) {
+                $exclude = array_unique(array_merge($mosaicIds, $editorPicks->pluck('id')->all()));
+                $editorPicks = $editorPicks->concat(Blog::fetchWithFallback(4 - $editorPicks->count(), $exclude));
+            }
+            if ($editorPicks->count() < 4) {
+                $editorPicks = $editorPicks->concat(Blog::fetchWithFallback(4 - $editorPicks->count(), $editorPicks->pluck('id')->all()));
             }
 
-            $mostRead = (clone $published)->orderByDesc('views_count')->take(5)->get();
+            $mostRead = (clone $published)->orderByDesc('views_count')->latest('published_at')->take(5)->get();
             if ($mostRead->count() < 5) {
                 $used = $mostRead->pluck('id')->toArray();
                 $mostRead = $mostRead->concat(Blog::fetchWithFallback(5 - $mostRead->count(), $used));
+            }
+
+            // Popular This Week: 3 stories distinct from the top mosaic/feed where possible
+            $popularExclude = array_unique(array_merge($mosaicIds, $feedCardIds));
+            $popularPosts = (clone $published)
+                ->whereNotIn('id', $popularExclude)
+                ->orderByDesc('views_count')
+                ->latest('published_at')
+                ->take(3)
+                ->get();
+            if ($popularPosts->count() < 3) {
+                $popularPosts = $popularPosts->concat($mostRead->reject(fn ($p) => $popularPosts->contains('id', $p->id)))->take(3);
             }
 
             $recommendedPosts = (clone $published)->latest('published_at')->take(4)->get();
@@ -93,15 +165,50 @@ class FrontendController extends Controller
                 $recommendedPosts = $recommendedPosts->concat(Blog::fetchWithFallback(4 - $recommendedPosts->count(), $used));
             }
 
-            $categories = Category::with(['blogs' => fn ($query) => $query->published()->with(['category', 'author'])->latest('published_at')->take(4)])
+            // Latest by Category: strictly each active category/subcategory's own real published posts (never cross-contaminated!)
+            $activeCategories = Category::with(['parent'])
                 ->where('is_active', true)
-                ->whereHas('blogs', fn ($query) => $query->published())
                 ->orderBy('sort_order')
-                ->take(6)
+                ->orderBy('order')
+                ->orderBy('name')
                 ->get();
+
+            $categoryPostsByCategoryId = Blog::published()
+                ->with(['category', 'author'])
+                ->latest('published_at')
+                ->take(250)
+                ->get([
+                    'id',
+                    'category_id',
+                    'author_id',
+                    'title',
+                    'slug',
+                    'excerpt',
+                    'image',
+                    'featured_image',
+                    'featured_image_alt',
+                    'reading_time',
+                    'published_at',
+                ])
+                ->groupBy('category_id');
+
+            $categories = $activeCategories->map(function (Category $category) use ($categoryPostsByCategoryId) {
+                $directPosts = $categoryPostsByCategoryId->get($category->id, collect());
+                $category->setRelation('blogs', $directPosts->take(4)->values());
+                $category->blogs_count = $directPosts->count();
+
+                return $category;
+            })->filter(fn (Category $category) => $category->blogs->isNotEmpty())
+              ->sortByDesc(fn (Category $category) => $category->blogs->max('published_at')?->timestamp ?? 0)
+              ->values();
+
+            $popularCategories = $categories->sortByDesc('blogs_count')->take(8)->values();
 
             return [
                 'leadStory' => $leadStory,
+                'heroPosts' => $heroPosts,
+                'mosaicPosts' => $mosaicPosts,
+                'feedCards' => $feedCards,
                 'breakingPosts' => $breakingPosts,
                 'topHeadlines' => $topHeadlines,
                 'latestBlogs' => $latestBlogs,
@@ -109,17 +216,18 @@ class FrontendController extends Controller
                 'featuredPosts' => $featuredPosts,
                 'editorPicks' => $editorPicks,
                 'mostRead' => $mostRead,
+                'popularPosts' => $popularPosts,
                 'recommendedPosts' => $recommendedPosts,
                 'popularTags' => Tag::withCount('blogs')->orderByDesc('blogs_count')->take(12)->get(),
-                'popularCategories' => Category::withCount('blogs')->where('is_active', true)->orderByDesc('blogs_count')->take(6)->get(),
+                'popularCategories' => $popularCategories,
                 'categories' => $categories,
                 'ads' => AdPlacement::where('is_active', true)->get()->keyBy('key'),
                 'metaTitle' => str_ireplace('MILLENNIUM NEWSROOM', 'MILLENNIUM NEWSROOM', Setting::getValue('site_title', 'MILLENNIUM NEWSROOM | Professional News Portal')),
-                'metaDescription' => str_ireplace('MILLENNIUM NEWSROOM', 'MILLENNIUM NEWSROOM', Setting::getValue('meta_description', 'MILLENNIUM NEWSROOM delivers business, markets, technology and public affairs journalism.')),
+                'metaDescription' => str_ireplace('MILLENNIUM NEWSROOM', 'MILLENNIUM NEWSROOM', Setting::getValue('meta_description', 'MILLENNIUM NEWSROOM delivers fast, independent coverage of business, markets, technology, healthcare, politics, sports and opinion.')),
             ];
         });
 
-        $leadImage = $payload['leadStory']?->featured_image ?: $payload['leadStory']?->image;
+        $leadImage = $payload['leadStory']?->getDisplayImageUrl();
         $payload['ogImage'] = $leadImage ? $this->absoluteUrl($leadImage) : null;
         $payload['homepageSections'] = Schema::hasTable('homepage_sections')
             ? HomepageSection::orderBy('sort_order')->get()->keyBy('key')
@@ -164,8 +272,22 @@ class FrontendController extends Controller
 
     public function category(Category $category)
     {
-        $category->load('seoSetting');
-        $posts = $category->blogs()->with(['category', 'author'])->published()->latest('published_at')->paginate(12);
+        abort_unless((bool) $category->is_active, 404);
+
+        $category->load([
+            'seoSetting',
+            'parent',
+            'children' => fn ($q) => $q->where('is_active', true)->orderBy('sort_order')->orderBy('name'),
+        ]);
+
+        $subcategories = $category->children;
+        $categoryIds = collect([$category->id])->merge($subcategories->pluck('id'))->unique()->values()->all();
+
+        $posts = Blog::with(['category', 'author'])
+            ->published()
+            ->whereIn('category_id', $categoryIds)
+            ->latest('published_at')
+            ->paginate(12);
 
         $fallbackData = [];
         if ($posts->isEmpty()) {
@@ -191,6 +313,7 @@ class FrontendController extends Controller
 
         return view('frontend.category', [
             'category' => $category,
+            'subcategories' => $subcategories,
             'featured' => $posts->first(),
             'posts' => $posts,
             'fallbackData' => $fallbackData,
@@ -202,9 +325,11 @@ class FrontendController extends Controller
 
     public function allCategories()
     {
-        $categories = Category::withCount(['blogs' => fn ($q) => $q->published()])
+        $categories = Category::with(['parent', 'children' => fn ($q) => $q->where('is_active', true)])
+            ->withCount(['blogs' => fn ($q) => $q->published()])
             ->where('is_active', true)
             ->orderByDesc('blogs_count')
+            ->orderBy('sort_order')
             ->orderBy('name')
             ->get();
 
@@ -270,61 +395,61 @@ class FrontendController extends Controller
 
     public function sitemap(): Response
     {
-        $blogs = Blog::with('category')->published()->latest('updated_at')->get(['id', 'category_id', 'slug', 'updated_at']);
-        $categories = Schema::hasTable('categories') ? Category::where('is_active', true)->get(['slug', 'updated_at']) : collect();
-        $pages = Schema::hasTable('pages') ? Page::where('is_published', true)->get(['slug', 'updated_at']) : collect();
-        $xml = view('frontend.sitemap', compact('blogs', 'categories', 'pages'))->render();
+        $entries = $this->collectSitemapEntries();
+        $xml = view('frontend.sitemap', ['entries' => $entries])->render();
 
-        return response($xml, 200)->header('Content-Type', 'application/xml');
+        return response($xml, 200)->header('Content-Type', 'application/xml; charset=UTF-8');
     }
 
     public function newsSitemap(): Response
     {
-        $blogs = Blog::with('category')
+        $blogs = Blog::with(['category', 'seoSetting'])
             ->published()
             ->whereNotNull('published_at')
             ->where('published_at', '>=', now()->subDays(2))
             ->latest('published_at')
             ->take(1000)
-            ->get(['id', 'category_id', 'slug', 'title', 'published_at', 'updated_at']);
-        $xml = view('frontend.news-sitemap', compact('blogs'))->render();
+            ->get(['id', 'category_id', 'slug', 'title', 'robots_meta', 'published_at', 'updated_at'])
+            ->filter(fn (Blog $blog) => $this->isIndexable($blog, $blog->seoSetting));
 
-        return response($xml, 200)->header('Content-Type', 'application/xml');
+        $xml = view('frontend.news-sitemap', ['blogs' => $blogs])->render();
+
+        return response($xml, 200)->header('Content-Type', 'application/xml; charset=UTF-8');
     }
 
     public function robots(): Response
     {
-        $rules = Setting::getValue('robots_txt', "User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /login");
+        $rules = trim((string) Setting::getValue(
+            'robots_txt',
+            "User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /login"
+        ));
 
-        return response($rules."\nSitemap: ".$this->absoluteUrl('/sitemap.xml')."\nSitemap: ".$this->absoluteUrl('/news-sitemap.xml')."\nSitemap: ".$this->absoluteUrl('/sitemap.txt')."\n", 200)
-            ->header('Content-Type', 'text/plain');
+        // Remove any stale/duplicate Sitemap directives saved in admin rules before appending authoritative ones
+        $cleanLines = collect(preg_split('/\r\n|\r|\n/', $rules))
+            ->reject(fn ($line) => preg_match('/^\s*Sitemap\s*:/i', (string) $line) === 1)
+            ->implode("\n");
+
+        $cleanLines = rtrim($cleanLines);
+        $sitemaps = [
+            'Sitemap: ' . $this->absoluteUrl('/sitemap.xml'),
+            'Sitemap: ' . $this->absoluteUrl('/news-sitemap.xml'),
+            'Sitemap: ' . $this->absoluteUrl('/sitemap.txt'),
+        ];
+
+        return response($cleanLines . "\n\n" . implode("\n", $sitemaps) . "\n", 200)
+            ->header('Content-Type', 'text/plain; charset=UTF-8');
     }
 
     public function sitemapTxt(): Response
     {
-        $appUrl = rtrim((string) config('app.url'), '/');
-        $urls = [];
-        $urls[] = $appUrl . '/';
-        $urls[] = $appUrl . '/blog';
+        $urls = collect($this->collectSitemapEntries())
+            ->pluck('loc')
+            ->unique()
+            ->values()
+            ->all();
 
-        $blogs = Blog::with('category')->published()->latest('updated_at')->get();
-        foreach ($blogs as $blog) {
-            $urls[] = $appUrl . '/' . ($blog->category?->slug ?: 'news') . '/' . $blog->slug;
-        }
-
-        $categories = Category::where('is_active', true)->get(['slug']);
-        foreach ($categories as $category) {
-            $urls[] = $appUrl . '/category/' . $category->slug;
-        }
-
-        $pages = Page::where('is_published', true)->get(['slug']);
-        foreach ($pages as $page) {
-            $urls[] = $appUrl . '/page/' . $page->slug;
-        }
-
-        $content = implode("\n", $urls) . "\n";
-
-        return response($content, 200)->header('Content-Type', 'text/plain; charset=UTF-8');
+        return response(implode("\n", $urls) . "\n", 200)
+            ->header('Content-Type', 'text/plain; charset=UTF-8');
     }
 
     public function llms(): Response
@@ -345,12 +470,118 @@ class FrontendController extends Controller
         return response($content, 200)->header('Content-Type', 'text/plain; charset=UTF-8');
     }
 
-    private function absoluteUrl(string $path): string
+    private function collectSitemapEntries(): array
     {
-        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
-            return $path;
+        $seoService = app(\App\Services\SeoMetadataService::class);
+        $redirectSources = Schema::hasTable('redirects')
+            ? \App\Models\Redirect::where('is_active', true)->pluck('source')->map(fn ($s) => '/' . ltrim((string) $s, '/'))->all()
+            : [];
+
+        $entries = [];
+        $seen = [];
+
+        $push = function (string $path, ?string $lastmod, string $changefreq, string $priority) use (&$entries, &$seen, $redirectSources, $seoService): void {
+            $normalizedPath = '/' . ltrim($path, '/');
+            if ($normalizedPath !== '/' && in_array(rtrim($normalizedPath, '/'), $redirectSources, true)) {
+                return;
+            }
+            $loc = $seoService->absoluteUrl($path);
+            if (isset($seen[$loc])) {
+                return;
+            }
+            $seen[$loc] = true;
+            $entries[] = [
+                'loc' => $loc,
+                'lastmod' => $lastmod,
+                'changefreq' => $changefreq,
+                'priority' => $priority,
+            ];
+        };
+
+        $latestPublished = Blog::published()->latest('updated_at')->first(['updated_at']);
+        $push('/', optional($latestPublished?->updated_at)->toAtomString(), 'hourly', '1.0');
+        $push('/categories', optional($latestPublished?->updated_at)->toAtomString(), 'daily', '0.8');
+        $push('/blog', optional($latestPublished?->updated_at)->toAtomString(), 'hourly', '0.8');
+
+        $calcSeo = Schema::hasTable('seo_settings')
+            ? \App\Models\SeoSetting::where('seoable_type', 'Path:/savings-calculator')->where('seoable_id', 0)->first()
+            : null;
+        if ($this->isIndexable(null, $calcSeo)) {
+            $push('/savings-calculator', null, 'monthly', '0.5');
         }
 
-        return rtrim((string) config('app.url'), '/').'/'.ltrim($path, '/');
+        $blogs = Blog::with(['category', 'seoSetting'])
+            ->published()
+            ->latest('updated_at')
+            ->get(['id', 'category_id', 'slug', 'robots_meta', 'canonical_url', 'published_at', 'updated_at']);
+        foreach ($blogs as $blog) {
+            if (! $this->isIndexable($blog, $blog->seoSetting)) {
+                continue;
+            }
+            $push(
+                '/' . ($blog->category?->slug ?: 'news') . '/' . $blog->slug,
+                optional($blog->updated_at ?: $blog->published_at)->toAtomString(),
+                'daily',
+                '0.9'
+            );
+        }
+
+        if (Schema::hasTable('categories')) {
+            $categories = Category::with('seoSetting')
+                ->where('is_active', true)
+                ->orderBy('sort_order')
+                ->orderBy('name')
+                ->get(['id', 'slug', 'updated_at']);
+            foreach ($categories as $category) {
+                if (! $this->isIndexable(null, $category->seoSetting)) {
+                    continue;
+                }
+                $push('/category/' . $category->slug, optional($category->updated_at)->toAtomString(), 'daily', '0.7');
+            }
+        }
+
+        if (Schema::hasTable('pages')) {
+            $pages = Page::with('seoSetting')
+                ->where('is_published', true)
+                ->orderBy('title')
+                ->get(['id', 'slug', 'updated_at']);
+            foreach ($pages as $page) {
+                if (! $this->isIndexable(null, $page->seoSetting)) {
+                    continue;
+                }
+                $push('/page/' . $page->slug, optional($page->updated_at)->toAtomString(), 'monthly', '0.5');
+            }
+        }
+
+        if (Schema::hasTable('authors')) {
+            $authors = \App\Models\Author::with('seoSetting')
+                ->where('is_active', true)
+                ->orderBy('name')
+                ->get(['id', 'slug', 'updated_at']);
+            foreach ($authors as $author) {
+                if (! $this->isIndexable(null, $author->seoSetting)) {
+                    continue;
+                }
+                $push('/author/' . $author->slug, optional($author->updated_at)->toAtomString(), 'weekly', '0.5');
+            }
+        }
+
+        return $entries;
+    }
+
+    private function isIndexable(mixed $model, ?\App\Models\SeoSetting $seoSetting): bool
+    {
+        if ($seoSetting && $seoSetting->include_in_sitemap === false) {
+            return false;
+        }
+
+        $robots = strtolower((string) ($model?->robots_meta ?: $seoSetting?->robots_meta ?: ''));
+
+        return ! str_contains($robots, 'noindex');
+    }
+
+    private function absoluteUrl(string $path): string
+    {
+        return app(\App\Services\SeoMetadataService::class)->absoluteUrl($path);
     }
 }

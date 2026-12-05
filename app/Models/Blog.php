@@ -121,36 +121,62 @@ class Blog extends Model
         ]);
     }
 
-    public function getThumbnailUrl(): string
+    public function getThumbnailUrl(): ?string
     {
         $image = $this->featured_image ?: $this->image;
-        if (!$image) {
-            return asset('images/default.jpg'); // or fallback placeholder
+        if (! $image) {
+            return null;
         }
 
-        // If it's a URL, return it directly
+        // If it's an external URL, return it directly
         if (str_starts_with($image, 'http://') || str_starts_with($image, 'https://')) {
             return $image;
         }
 
-        // If it starts with storage/ or uploads/
         $cleanImage = ltrim($image, '/');
-        
+        if (str_starts_with($cleanImage, 'public/')) {
+            $cleanImage = substr($cleanImage, 7);
+        }
+
         // Check if there is a thumbnail version (inside thumbs/ subdirectory of the parent folder)
         $pathInfo = pathinfo($cleanImage);
-        $thumbPath = ($pathInfo['dirname'] !== '.' ? $pathInfo['dirname'] . '/' : '') . 'thumbs/' . $pathInfo['filename'] . '.webp';
-        
-        if (file_exists(public_path($thumbPath))) {
+        $dirPrefix = ($pathInfo['dirname'] !== '.' && $pathInfo['dirname'] !== '') ? $pathInfo['dirname'] . '/' : '';
+        $thumbPath = $dirPrefix . 'thumbs/' . $pathInfo['filename'] . '.webp';
+
+        if (is_file(public_path($thumbPath))) {
             return asset($thumbPath);
         }
-        
+
         // Fallback to WebP of main image if it exists
-        $webpPath = ($pathInfo['dirname'] !== '.' ? $pathInfo['dirname'] . '/' : '') . $pathInfo['filename'] . '.webp';
-        if (file_exists(public_path($webpPath))) {
+        $webpPath = $dirPrefix . $pathInfo['filename'] . '.webp';
+        if (is_file(public_path($webpPath))) {
             return asset($webpPath);
         }
 
-        return asset($cleanImage);
+        if (is_file(public_path($cleanImage))) {
+            return asset($cleanImage);
+        }
+
+        return null;
+    }
+
+    public function getDisplayImageUrl(): ?string
+    {
+        $image = $this->featured_image ?: $this->image;
+        if (! $image) {
+            return null;
+        }
+
+        if (str_starts_with($image, 'http://') || str_starts_with($image, 'https://')) {
+            return $image;
+        }
+
+        $cleanImage = ltrim($image, '/');
+        if (str_starts_with($cleanImage, 'public/')) {
+            $cleanImage = substr($cleanImage, 7);
+        }
+
+        return is_file(public_path($cleanImage)) ? asset($cleanImage) : null;
     }
 
     /*
@@ -184,9 +210,50 @@ class Blog extends Model
         return $slug;
     }
 
+    public function isPubliclyVisible(): bool
+    {
+        $now = now();
+
+        if ($this->status === 'scheduled' && $this->scheduled_at !== null) {
+            if ($this->scheduled_at->greaterThan($now)) {
+                return false;
+            }
+
+            return $this->published_at === null || $this->published_at->lessThanOrEqualTo($now);
+        }
+
+        if (! $this->is_published) {
+            return false;
+        }
+
+        return $this->published_at === null || $this->published_at->lessThanOrEqualTo($now);
+    }
+
     public function scopePublished($query)
     {
-        return $query->where('is_published', true);
+        $now = now();
+
+        return $query->where(function ($outer) use ($now) {
+            $outer->where(function ($pub) use ($now) {
+                $pub->where('is_published', true)
+                    ->where(function ($p) use ($now) {
+                        $p->whereNull('published_at')->orWhere('published_at', '<=', $now);
+                    })
+                    ->where(function ($s) use ($now) {
+                        $s->whereNull('status')
+                            ->orWhere('status', '!=', 'scheduled')
+                            ->orWhereNull('scheduled_at')
+                            ->orWhere('scheduled_at', '<=', $now);
+                    });
+            })->orWhere(function ($sched) use ($now) {
+                $sched->where('status', 'scheduled')
+                    ->whereNotNull('scheduled_at')
+                    ->where('scheduled_at', '<=', $now)
+                    ->where(function ($p) use ($now) {
+                        $p->whereNull('published_at')->orWhere('published_at', '<=', $now);
+                    });
+            });
+        });
     }
 
     public static function fetchWithFallback(int $neededCount = 4, array $excludeIds = [], ?int $categoryId = null)
@@ -279,14 +346,21 @@ class Blog extends Model
 
     protected static function booted()
     {
-        static::saved(function ($blog) {
-            \Illuminate\Support\Facades\Cache::forget('frontend.home.payload');
-            \Illuminate\Support\Facades\Cache::forget('footer.categories.partial');
-        });
+        $flushCaches = function () {
+            foreach ([
+                'frontend.home.payload',
+                'admin.dashboard.payload',
+                'header.nav.categories',
+                'footer.categories.partial',
+                'footer.categories.frontend',
+                'sitemap.data',
+                'sitemap.xml.payload',
+            ] as $key) {
+                \Illuminate\Support\Facades\Cache::forget($key);
+            }
+        };
 
-        static::deleted(function ($blog) {
-            \Illuminate\Support\Facades\Cache::forget('frontend.home.payload');
-            \Illuminate\Support\Facades\Cache::forget('footer.categories.partial');
-        });
+        static::saved($flushCaches);
+        static::deleted($flushCaches);
     }
 }

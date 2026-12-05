@@ -35,17 +35,20 @@
         @endif
 
         <h3>Publishing</h3>
+        @php
+            $effectiveStatus = old('status', ($blog->is_published && ($blog->status ?? 'draft') === 'draft') ? 'published' : ($blog->status ?? 'draft'));
+        @endphp
         <label>Status
-            <select name="status">
+            <select id="statusSelect" name="status">
                 @foreach(['draft' => 'Draft', 'published' => 'Published', 'scheduled' => 'Scheduled'] as $value => $label)
-                    <option value="{{ $value }}" @selected(old('status', $blog->status ?? 'draft') === $value)>{{ $label }}</option>
+                    <option value="{{ $value }}" @selected($effectiveStatus === $value)>{{ $label }}</option>
                 @endforeach
             </select>
         </label>
         <div class="scheduler-box">
-            <label>Date <input name="scheduled_at" type="datetime-local" value="{{ old('scheduled_at', optional($blog->scheduled_at)->format('Y-m-d\TH:i')) }}"></label>
+            <label>Date <input id="scheduledAtInput" name="scheduled_at" type="datetime-local" value="{{ old('scheduled_at', optional($blog->scheduled_at)->format('Y-m-d\TH:i')) }}"></label>
         </div>
-        <label class="check"><input name="is_published" type="checkbox" value="1" @checked(old('is_published', $blog->is_published))> Publish now</label>
+        <label class="check"><input id="isPublishedInput" name="is_published" type="checkbox" value="1" @checked(old('is_published', $blog->is_published))> Publish now</label>
         <label class="check"><input name="is_featured" type="checkbox" value="1" @checked(old('is_featured', $blog->is_featured))> Featured story</label>
         <label class="check"><input name="is_breaking" type="checkbox" value="1" @checked(old('is_breaking', $blog->is_breaking))> Breaking news</label>
         <label class="check"><input name="is_trending" type="checkbox" value="1" @checked(old('is_trending', $blog->is_trending))> Force trending</label>
@@ -199,12 +202,33 @@
 <script>
 const titleInput = document.getElementById('titleInput');
 const slugInput = document.getElementById('slugInput');
+let slugAuto = !slugInput?.value;
 titleInput?.addEventListener('input', () => {
-    if (!slugInput.dataset.touched && !slugInput.value) {
+    if (slugAuto && slugInput) {
         slugInput.value = titleInput.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
     }
 });
-slugInput?.addEventListener('input', () => slugInput.dataset.touched = '1');
+slugInput?.addEventListener('input', () => {
+    slugAuto = slugInput.value.trim() === '';
+});
+const statusSelect = document.getElementById('statusSelect');
+const isPublishedInput = document.getElementById('isPublishedInput');
+statusSelect?.addEventListener('change', () => {
+    if (!isPublishedInput) return;
+    if (statusSelect.value === 'published') {
+        isPublishedInput.checked = true;
+    } else {
+        isPublishedInput.checked = false;
+    }
+});
+isPublishedInput?.addEventListener('change', () => {
+    if (!statusSelect) return;
+    if (isPublishedInput.checked) {
+        statusSelect.value = 'published';
+    } else if (statusSelect.value === 'published') {
+        statusSelect.value = 'draft';
+    }
+});
 document.getElementById('featuredImageInput')?.addEventListener('change', (event) => {
     const file = event.target.files[0];
     const box = document.getElementById('featuredImagePreview');

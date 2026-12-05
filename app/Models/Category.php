@@ -52,16 +52,22 @@ class Category extends Model
 
     protected static function booted()
     {
-        static::saved(function ($category) {
-            \Illuminate\Support\Facades\Cache::forget('frontend.home.payload');
-            \Illuminate\Support\Facades\Cache::forget('navigation.items');
-            \Illuminate\Support\Facades\Cache::forget('footer.categories.partial');
-        });
+        $flushCaches = function () {
+            foreach ([
+                'frontend.home.payload',
+                'admin.dashboard.payload',
+                'header.nav.categories',
+                'footer.categories.partial',
+                'footer.categories.frontend',
+                'navigation.items',
+                'sitemap.data',
+                'sitemap.xml.payload',
+            ] as $key) {
+                \Illuminate\Support\Facades\Cache::forget($key);
+            }
+        };
 
-        static::deleted(function ($category) {
-            \Illuminate\Support\Facades\Cache::forget('frontend.home.payload');
-            \Illuminate\Support\Facades\Cache::forget('navigation.items');
-            \Illuminate\Support\Facades\Cache::forget('footer.categories.partial');
-        });
+        static::saved($flushCaches);
+        static::deleted($flushCaches);
     }
 }

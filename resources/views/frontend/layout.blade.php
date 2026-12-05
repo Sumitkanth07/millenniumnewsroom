@@ -172,14 +172,11 @@
         <meta name="twitter:image" content="{{ $finalTwitterImg }}">
     @endif
 
-    <link rel="preload" href="{{ asset('css/news.css') }}?v={{ $assetVersion }}" as="style">
-
     <link rel="stylesheet" href="{{ asset('css/app.css') }}?v={{ $assetVersion }}">
 
     <link rel="stylesheet" href="{{ asset('css/news.css') }}?v={{ $assetVersion }}">
 
-    <link rel="preload" href="{{ asset('css/footer.css') }}?v={{ $assetVersion }}" as="style" onload="this.onload=null;this.rel='stylesheet'">
-    <noscript><link rel="stylesheet" href="{{ asset('css/footer.css') }}?v={{ $assetVersion }}"></noscript>
+    <link rel="stylesheet" href="{{ asset('css/footer.css') }}?v={{ $assetVersion }}">
 
     <style>
         :root{
@@ -202,29 +199,6 @@
     {!! \App\Models\Setting::getValue('microsoft_clarity_code', '') !!}
     {!! \App\Models\Setting::getValue('facebook_pixel_code', '') !!}
     {!! \App\Models\Setting::getValue('custom_header_code', '') !!}
-    
-    <style>
-    .portal-ad-wrapper {
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        margin: 20px auto;
-        overflow: hidden;
-        transition: height 0.3s ease;
-    }
-    .portal-ad-wrapper:empty {
-        display: none !important;
-        margin: 0 !important;
-        padding: 0 !important;
-    }
-    @media (min-width: 992px) {
-        .sticky-sidebar-ad {
-            position: sticky;
-            top: 20px;
-            z-index: 100;
-        }
-    }
-    </style>
     <meta name="google-site-verification" content="VxnnInXR42Safm3W-DIKiunWz4sQr5oGcW2SNJHdrMs" />
 </head>
 
@@ -237,15 +211,18 @@
     <div class="reading-progress" id="readingProgress"></div>
 
     <div class="utility-bar">
-
-        <a href="{{ route('search') }}">Search</a>
-
-        <button class="mode-toggle" type="button" data-theme-toggle>
-            Dark
-        </button>
-
-        <a href="{{ route('login') }}">Login</a>
-
+        <div class="utility-bar__inner">
+            <div class="utility-bar__links">
+                <a href="{{ route('page.show', 'about-us') }}">About Us</a>
+                <a href="{{ route('page.show', 'contact') }}">Contact</a>
+                <a href="{{ route('sitemap.page') }}">Sitemap</a>
+            </div>
+            <div class="utility-bar__actions">
+                <a href="{{ route('search') }}">Search</a>
+                <button class="mode-toggle" type="button" data-theme-toggle aria-pressed="false">Dark</button>
+                <a href="{{ route('login') }}">Login</a>
+            </div>
+        </div>
     </div>
 
     <header class="site-header news-header">
@@ -257,12 +234,12 @@
                 <img 
                     src="{{ asset($logo) }}"
                     alt="{{ $siteName }} logo"
-                    width="42"
-                    height="42">
+                    width="44"
+                    height="44">
 
             @else
 
-                <span class="leaf-logo">M</span>
+                <span class="leaf-logo" aria-hidden="true">M</span>
 
             @endif
 
@@ -270,21 +247,43 @@
 
         </a>
 
-        <button class="nav-toggle" type="button" aria-label="Open menu" onclick="document.querySelector('.site-nav').classList.toggle('open')">
+        <button class="nav-toggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="siteNav">
             Menu
         </button>
 
-        <nav class="site-nav mega-nav">
+        @php
+            $headerCategories = collect();
+            if (!app()->environment('testing')) {
+                try {
+                    $headerCategories = \Illuminate\Support\Facades\Cache::remember('header.nav.categories', 120, function () {
+                        if (!\Illuminate\Support\Facades\Schema::hasTable('categories')) {
+                            return collect();
+                        }
+                        return \App\Models\Category::where('is_active', true)
+                            ->whereHas('blogs', fn ($q) => $q->published())
+                            ->withCount(['blogs' => fn ($q) => $q->published()])
+                            ->orderByDesc('blogs_count')
+                            ->orderBy('sort_order')
+                            ->take(6)
+                            ->get();
+                    });
+                } catch (\Throwable) {
+                    $headerCategories = collect();
+                }
+            }
+        @endphp
 
-            <a href="{{ route('category.show', 'news') }}" class="nav-link {{ request()->is('category/news*') ? 'active' : '' }}">News</a>
-            <a href="{{ route('category.show', 'cxo-view') }}" class="nav-link {{ request()->is('category/cxo-view*') ? 'active' : '' }}">CXO View</a>
-            <a href="{{ route('category.show', 'technology') }}" class="nav-link {{ request()->is('category/technology*') ? 'active' : '' }}">Technology</a>
-            <a href="{{ route('category.show', 'opinion') }}" class="nav-link {{ request()->is('category/opinion*') ? 'active' : '' }}">Opinion</a>
-            <a href="{{ route('page.show', 'about-us') }}" class="nav-link {{ request()->is('page/about-us*') ? 'active' : '' }}">About Us</a>
-            <a href="{{ route('page.show', 'privacy-policy') }}" class="nav-link {{ request()->is('page/privacy-policy*') ? 'active' : '' }}">Privacy Policy</a>
-            <a href="{{ route('page.show', 'terms') }}" class="nav-link {{ request()->is('page/terms*') ? 'active' : '' }}">Terms</a>
-            <a href="{{ route('page.show', 'contact') }}" class="nav-link {{ request()->is('page/contact*') ? 'active' : '' }}">Contact</a>
-
+        <nav id="siteNav" class="site-nav mega-nav" aria-label="Primary navigation">
+            <a href="{{ route('blog.index') }}" class="nav-link {{ request()->routeIs('blog.index') ? 'active' : '' }}">Latest</a>
+            @if($headerCategories->isNotEmpty())
+                @foreach($headerCategories as $navCat)
+                    <a href="{{ route('category.show', $navCat->slug) }}" class="nav-link {{ request()->is('category/' . $navCat->slug . '*') ? 'active' : '' }}">{{ $navCat->name }}</a>
+                @endforeach
+            @else
+                <a href="{{ route('page.show', 'about-us') }}" class="nav-link {{ request()->is('page/about-us*') ? 'active' : '' }}">About Us</a>
+                <a href="{{ route('page.show', 'contact') }}" class="nav-link {{ request()->is('page/contact*') ? 'active' : '' }}">Contact</a>
+            @endif
+            <a href="{{ route('categories.index') }}" class="nav-link {{ request()->routeIs('categories.index') ? 'active' : '' }}">All Categories</a>
         </nav>
 
     </header>
@@ -293,19 +292,21 @@
 
         @if($breakingPosts->isNotEmpty())
 
-            <div class="ticker">
+            <div class="ticker" role="region" aria-label="Breaking news">
 
-                <strong>Breaking</strong>
+                <strong class="ticker-badge">Breaking</strong>
 
-                <div class="ticker-track">
+                <div class="ticker-window">
+                    <div class="ticker-track">
 
-                    @foreach($breakingPosts->concat($breakingPosts) as $post)
-                        <a href="{{ $post->publicUrl() }}">
-                            {{ $post->title }}
-                        </a>
-                        <span>•</span>
-                    @endforeach
+                        @foreach($breakingPosts->concat($breakingPosts) as $post)
+                            <a href="{{ $post->publicUrl() }}">
+                                {{ $post->title }}
+                            </a>
+                            <span aria-hidden="true">&bull;</span>
+                        @endforeach
 
+                    </div>
                 </div>
 
             </div>
@@ -318,248 +319,185 @@
         @yield('content')
     </main>
 
-    <footer class="footer site-footer news-footer">
-
-        <div class="footer-column">
-
-            <strong>
-                {{ $footerSetting->company_name ?? $siteName }}
-            </strong>
-
-            <span>
-                Sharp, fast and independent coverage across business, politics, technology, markets and culture.
-            </span>
-
-            <small>
-                {{ $footerSetting->copyright_text }}
-            </small>
-
-        </div>
-
-        <div class="footer-column">
-
-            <h3>Categories</h3>
-
-            @php
-                $footerCategories = \Illuminate\Support\Facades\Cache::remember('footer.categories.frontend', 90, function() {
+    @php
+        $footerCategories = collect();
+        if (!app()->environment('testing')) {
+            try {
+                $footerCategories = \Illuminate\Support\Facades\Cache::remember('footer.categories.frontend', 120, function () {
+                    if (!\Illuminate\Support\Facades\Schema::hasTable('categories')) {
+                        return collect();
+                    }
                     return \App\Models\Category::where('is_active', true)
-                        ->whereHas('blogs', fn($q) => $q->published())
-                        ->withCount(['blogs' => fn($q) => $q->published()])
+                        ->whereHas('blogs', fn ($q) => $q->published())
+                        ->withCount(['blogs' => fn ($q) => $q->published()])
                         ->orderByDesc('blogs_count')
-                        ->take(10)
+                        ->take(8)
                         ->get();
                 });
-            @endphp
-            @foreach($footerCategories as $footerCategory)
-                <a href="{{ route('category.show', $footerCategory->slug) }}">
-                    {{ $footerCategory->name }}
+            } catch (\Throwable) {
+                $footerCategories = collect();
+            }
+        }
+        $copyrightText = str_ireplace('(c)', '©', (string) ($footerSetting->copyright_text ?: '© '.date('Y').' '.$siteName.'. All rights reserved.'));
+    @endphp
+
+    <footer class="footer site-footer news-footer">
+        <div class="footer-inner">
+            <div class="footer-col footer-col--brand">
+                <a href="{{ route('home') }}" class="footer-brand-link">
+                    @if($logo)
+                        <img src="{{ asset($logo) }}" alt="{{ $siteName }} logo" class="footer-brand-logo" width="36" height="36" loading="lazy">
+                    @else
+                        <span class="footer-brand-mark" aria-hidden="true">M</span>
+                    @endif
+                    <span class="footer-brand-name">{{ $footerSetting->company_name ?? $siteName }}</span>
                 </a>
-            @endforeach
-            <a href="{{ route('categories.index') }}" style="color: #c79a2b; font-weight: bold; margin-top: 6px; display: inline-block;">
-                View All Categories &rarr;
-            </a>
+                <p class="footer-tagline">
+                    Independent digital journalism covering India, business, markets, technology, healthcare, politics and sports.
+                </p>
+                @if(!empty($footerSetting->social_links))
+                    <div class="footer-socials" aria-label="Official social media profiles">
+                        @foreach($footerSetting->social_links as $social)
+                            @php
+                                $socialParts = array_pad(explode('|', $social, 2), 2, '#');
+                                $label = trim($socialParts[0]);
+                                $url = trim($socialParts[1]);
+                            @endphp
+                            @if($url && $url !== '#')
+                                <a href="{{ $url }}" target="_blank" rel="noopener noreferrer" class="footer-social-link">{{ $label }}</a>
+                            @endif
+                        @endforeach
+                    </div>
+                @endif
+            </div>
 
-        </div>
-
-        <div class="footer-column">
-
-            <h3>Company & Policies</h3>
-
-            <a href="{{ route('page.show', 'about-us') }}">
-                About Us
-            </a>
-
-            <a href="{{ route('page.show', 'contact') }}">
-                Contact
-            </a>
-
-            <a href="{{ route('page.show', 'privacy-policy') }}">
-                Privacy Policy
-            </a>
-
-            <a href="{{ route('page.show', 'terms') }}">
-                Terms & Conditions
-            </a>
-
-            <a href="{{ route('page.show', 'disclaimer') }}">
-                Disclaimer
-            </a>
-
-            <a href="{{ route('page.show', 'editorial-policy') }}">
-                Editorial Policy
-            </a>
-
-            <a href="{{ route('page.show', 'fact-checking-policy') }}">
-                Fact Checking Policy
-            </a>
-
-            <a href="{{ route('page.show', 'corrections-policy') }}">
-                Corrections Policy
-            </a>
-
-            <a href="{{ route('page.show', 'cookie-policy') }}">
-                Cookie Policy
-            </a>
-
-            <a href="javascript:void(0)" onclick="openCookieConsentSettings()" style="cursor: pointer;">
-                Cookie Preferences
-            </a>
-
-            <a href="{{ route('sitemap.page') }}">
-                Sitemap
-            </a>
-
-        </div>
-
-        <div class="footer-column">
-
-            <h3>Contact</h3>
-
-            @if($footerSetting->email)
-
-                <a href="mailto:{{ $footerSetting->email }}">
-                    {{ $footerSetting->email }}
-                </a>
-
-            @endif
-
-            @if($footerSetting->phone)
-
-                <a href="tel:{{ preg_replace('/[^0-9+]/', '', $footerSetting->phone) }}">
-                    {{ $footerSetting->phone }}
-                </a>
-
-            @endif
-
-            @if($footerSetting->address)
-
-                <span>{{ $footerSetting->address }}</span>
-
-            @endif
-
-            @if(!empty($footerSetting->social_links))
-                <span class="socials">
-                    @foreach($footerSetting->social_links as $social)
-                        @php
-                            $socialParts = array_pad(explode('|', $social, 2), 2, '#');
-                            $label = $socialParts[0];
-                            $url = $socialParts[1];
-                        @endphp
-                        <a href="{{ $url }}" target="_blank" rel="noopener">{{ $label }}</a>@if(!$loop->last) &middot; @endif
+            <div class="footer-col">
+                <h2 class="footer-heading">Categories</h2>
+                <div class="footer-cat-grid">
+                    @foreach($footerCategories as $footerCategory)
+                        <a href="{{ route('category.show', $footerCategory->slug) }}">{{ $footerCategory->name }}</a>
                     @endforeach
-                </span>
-            @endif
+                </div>
+                <a href="{{ route('categories.index') }}" class="footer-all-link">All Categories &rarr;</a>
+            </div>
 
+            <div class="footer-col">
+                <h2 class="footer-heading">Newsroom</h2>
+                <div class="footer-links">
+                    <a href="{{ route('page.show', 'about-us') }}">About Us</a>
+                    <a href="{{ route('page.show', 'contact') }}">Contact Us</a>
+                    <a href="{{ route('page.show', 'editorial-policy') }}">Editorial Policy</a>
+                    <a href="{{ route('page.show', 'fact-checking-policy') }}">Fact Checking Policy</a>
+                    <a href="{{ route('page.show', 'corrections-policy') }}">Corrections Policy</a>
+                    <a href="{{ route('sitemap.page') }}">Sitemap</a>
+                </div>
+            </div>
+
+            <div class="footer-col">
+                <h2 class="footer-heading">Connect</h2>
+                <div class="footer-links">
+                    @if($footerSetting->email)
+                        <a href="mailto:{{ $footerSetting->email }}">{{ $footerSetting->email }}</a>
+                    @endif
+                    @if($footerSetting->phone)
+                        <a href="tel:{{ preg_replace('/[^0-9+]/', '', $footerSetting->phone) }}">{{ $footerSetting->phone }}</a>
+                    @endif
+                    @if($footerSetting->address)
+                        <span class="footer-contact-item">{{ $footerSetting->address }}</span>
+                    @endif
+                    <a href="{{ route('home') }}#newsletter-box" class="footer-briefing-cta">Daily Briefings &rarr;</a>
+                </div>
+            </div>
         </div>
 
+        <div class="footer-bottom">
+            <div class="footer-bottom-inner">
+                <small class="footer-copyright">{{ $copyrightText }}</small>
+                <nav class="footer-legal-nav" aria-label="Legal and policy links">
+                    <a href="{{ route('page.show', 'privacy-policy') }}">Privacy Policy</a>
+                    <a href="{{ route('page.show', 'terms') }}">Terms &amp; Conditions</a>
+                    <a href="{{ route('page.show', 'disclaimer') }}">Disclaimer</a>
+                    <a href="{{ route('page.show', 'cookie-policy') }}">Cookie Policy</a>
+                    <button type="button" class="footer-legal-btn" onclick="openCookieConsentSettings()">Cookie Preferences</button>
+                </nav>
+            </div>
+        </div>
     </footer>
 
     <script src="{{ asset('js/app.js') }}?v={{ $assetVersion }}" defer></script>
 
     <script>
     (() => {
-
         const key = 'millennium-theme';
+        const toggleButtons = document.querySelectorAll('[data-theme-toggle]');
 
-        const apply = theme =>
+        const apply = theme => {
             document.documentElement.dataset.theme = theme;
+            const isDark = theme === 'dark';
+            toggleButtons.forEach(btn => {
+                btn.textContent = isDark ? 'Light' : 'Dark';
+                btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+            });
+        };
 
         apply(localStorage.getItem(key) || 'light');
 
-        const navToggle = document.querySelector('.nav-toggle');
-        const siteNav = document.querySelector('.site-nav');
-        if (navToggle && siteNav) {
-            navToggle.addEventListener('click', () => {
-                siteNav.classList.toggle('open');
-            });
-        }
-
-        document.querySelectorAll('[data-theme-toggle]')
-            .forEach(btn => btn.addEventListener('click', () => {
-
-                const next =
-                    document.documentElement.dataset.theme === 'dark'
-                    ? 'light'
-                    : 'dark';
-
-                localStorage.setItem(key, next);
-
-                apply(next);
-
-                btn.textContent =
-                    next === 'dark'
-                    ? 'Light'
-                    : 'Dark';
-
-            }));
+        toggleButtons.forEach(btn => btn.addEventListener('click', () => {
+            const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+            localStorage.setItem(key, next);
+            apply(next);
+        }));
 
         let ticking = false;
 
         window.addEventListener('scroll', () => {
-
             if (ticking) return;
-
             ticking = true;
-
             requestAnimationFrame(() => {
-
-                const bar =
-                    document.getElementById('readingProgress');
-
+                const bar = document.getElementById('readingProgress');
                 if (bar) {
-
-                    const max =
-                        document.documentElement.scrollHeight - innerHeight;
-
-                    bar.style.width =
-                        max > 0
-                        ? (scrollY / max * 100) + '%'
-                        : '0%';
+                    const max = document.documentElement.scrollHeight - innerHeight;
+                    bar.style.width = max > 0 ? (scrollY / max * 100) + '%' : '0%';
                 }
-
                 ticking = false;
-
             });
-
-        }, { passive:true });
-
+        }, { passive: true });
     })();
     </script>
 
     <!-- Cookie Consent Popup -->
-
-    <div id="cookieConsentBanner" class="cookie-banner" style="display: none; position: fixed; bottom: 24px; right: 24px; left: 24px; max-width: 500px; background: #1f1a12; color: #efe5d1; border: 2px solid #c79a2b; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); z-index: 10000; padding: 20px; box-sizing: border-box;">
-        <h4 style="margin: 0 0 10px 0; color: #c79a2b; font-family: Georgia, serif; font-size: 18px; font-weight: bold;">Cookie Preferences</h4>
-        <p style="margin: 0 0 16px 0; font-size: 14px; line-height: 1.5; opacity: 0.95;">
-            We use cookies to personalize content, analyze our traffic, and serve targeted ads. Read our <a href="{{ route('page.show', 'cookie-policy') }}" style="color: #c79a2b; text-decoration: underline; font-weight: bold;">Cookie Policy</a> for details.
+    <div id="cookieConsentBanner" class="cookie-banner" role="dialog" aria-label="Cookie preferences" hidden>
+        <p class="cookie-banner__title">Cookie Preferences</p>
+        <p class="cookie-banner__desc">
+            We use cookies to personalize content, analyze our traffic, and serve targeted ads. Read our <a href="{{ route('page.show', 'cookie-policy') }}">Cookie Policy</a> for details.
         </p>
-        
+
         <!-- Accordion Settings -->
-        <div id="cookieConsentSettings" style="display: none; margin-bottom: 16px; border-top: 1px solid rgba(199,154,43,0.3); padding-top: 12px; font-size: 13px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                <label style="font-weight: bold; display: flex; align-items: center; gap: 6px;">
-                    <input type="checkbox" id="cookieNecessary" checked disabled style="accent-color: #c79a2b;"> Necessary
+        <div id="cookieConsentSettings" class="cookie-banner__settings" hidden>
+            <div class="cookie-banner__row">
+                <label class="cookie-banner__label">
+                    <input type="checkbox" id="cookieNecessary" checked disabled> Necessary
                 </label>
-                <span style="color: #8e7d61; font-size: 11px;">Required for site to function</span>
+                <span class="cookie-banner__hint">Required for site to function</span>
             </div>
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                <label style="font-weight: bold; display: flex; align-items: center; gap: 6px; cursor: pointer;">
-                    <input type="checkbox" id="cookieAnalytics" checked style="accent-color: #c79a2b;"> Analytics
+            <div class="cookie-banner__row">
+                <label class="cookie-banner__label cookie-banner__label--interactive">
+                    <input type="checkbox" id="cookieAnalytics" checked> Analytics
                 </label>
-                <span style="color: #8e7d61; font-size: 11px;">Google Analytics (traffic audit)</span>
+                <span class="cookie-banner__hint">Google Analytics (traffic audit)</span>
             </div>
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <label style="font-weight: bold; display: flex; align-items: center; gap: 6px; cursor: pointer;">
-                    <input type="checkbox" id="cookieMarketing" checked style="accent-color: #c79a2b;"> Marketing & Ads
+            <div class="cookie-banner__row">
+                <label class="cookie-banner__label cookie-banner__label--interactive">
+                    <input type="checkbox" id="cookieMarketing" checked> Marketing &amp; Ads
                 </label>
-                <span style="color: #8e7d61; font-size: 11px;">Google AdSense & partners</span>
+                <span class="cookie-banner__hint">Google AdSense &amp; partners</span>
             </div>
         </div>
 
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end;">
-            <button id="btnCookieSettings" style="background: transparent; color: #c79a2b; border: 1px solid #c79a2b; border-radius: 4px; padding: 8px 12px; font-size: 13px; font-weight: bold; cursor: pointer; transition: background 0.2s;">Cookie Settings</button>
-            <button id="btnRejectCookies" style="background: rgba(255,255,255,0.05); color: #efe5d1; border: 1px solid rgba(255,255,255,0.15); border-radius: 4px; padding: 8px 12px; font-size: 13px; font-weight: bold; cursor: pointer; transition: background 0.2s;">Reject Non-Essential</button>
-            <button id="btnAcceptAllCookies" style="background: #c79a2b; color: #1f1a12; border: 0; border-radius: 4px; padding: 8px 16px; font-size: 13px; font-weight: bold; cursor: pointer; transition: background 0.2s;">Accept All</button>
+        <div class="cookie-banner__actions">
+            <button type="button" id="btnCookieSettings" class="cookie-btn cookie-btn--outline">Cookie Settings</button>
+            <button type="button" id="btnRejectCookies" class="cookie-btn cookie-btn--muted">Reject Non-Essential</button>
+            <button type="button" id="btnAcceptAllCookies" class="cookie-btn cookie-btn--primary">Accept All</button>
         </div>
     </div>
 
@@ -567,8 +505,10 @@
         const CONSENT_KEY = 'millennium_cookie_consent';
 
         function updateConsentUI(consent) {
-            document.getElementById('cookieAnalytics').checked = consent.analytics;
-            document.getElementById('cookieMarketing').checked = consent.marketing;
+            const analyticsEl = document.getElementById('cookieAnalytics');
+            const marketingEl = document.getElementById('cookieMarketing');
+            if (analyticsEl) analyticsEl.checked = !!consent.analytics;
+            if (marketingEl) marketingEl.checked = !!consent.marketing;
         }
 
         function triggerGoogleConsentUpdate(analytics, marketing) {
@@ -590,14 +530,18 @@
             const consent = { necessary: true, analytics, marketing };
             localStorage.setItem(CONSENT_KEY, JSON.stringify(consent));
             triggerGoogleConsentUpdate(analytics, marketing);
-            document.getElementById('cookieConsentBanner').style.display = 'none';
+            const banner = document.getElementById('cookieConsentBanner');
+            if (banner) {
+                banner.hidden = true;
+                banner.style.display = 'none';
+            }
         }
 
         function openCookieConsentSettings() {
             const banner = document.getElementById('cookieConsentBanner');
             const settings = document.getElementById('cookieConsentSettings');
             const btnSettings = document.getElementById('btnCookieSettings');
-            
+
             let savedConsent = { necessary: true, analytics: true, marketing: true };
             try {
                 const stored = localStorage.getItem(CONSENT_KEY);
@@ -605,12 +549,18 @@
                     savedConsent = JSON.parse(stored);
                 }
             } catch (e) {}
-            
+
             updateConsentUI(savedConsent);
-            
-            banner.style.display = 'block';
-            settings.style.display = 'block';
-            btnSettings.textContent = 'Save Settings';
+
+            if (banner) {
+                banner.hidden = false;
+                banner.style.display = 'block';
+            }
+            if (settings) {
+                settings.hidden = false;
+                settings.style.display = 'block';
+            }
+            if (btnSettings) btnSettings.textContent = 'Save Settings';
         }
 
         window.addEventListener('DOMContentLoaded', () => {
@@ -626,29 +576,26 @@
                 if (stored) {
                     consent = JSON.parse(stored);
                 }
-            } catch(e) {}
+            } catch (e) {}
 
-            if (!consent) {
+            if (!consent && banner) {
+                banner.hidden = false;
                 banner.style.display = 'block';
-            } else {
+            } else if (consent) {
                 triggerGoogleConsentUpdate(consent.analytics, consent.marketing);
             }
 
-            btnAccept.addEventListener('click', () => {
-                saveConsentChoice(true, true);
-            });
+            btnAccept?.addEventListener('click', () => saveConsentChoice(true, true));
+            btnReject?.addEventListener('click', () => saveConsentChoice(false, false));
 
-            btnReject.addEventListener('click', () => {
-                saveConsentChoice(false, false);
-            });
-
-            btnSettings.addEventListener('click', () => {
-                if (settings.style.display === 'none') {
+            btnSettings?.addEventListener('click', () => {
+                if (settings && settings.hidden) {
+                    settings.hidden = false;
                     settings.style.display = 'block';
                     btnSettings.textContent = 'Save Settings';
                 } else {
-                    const analytics = document.getElementById('cookieAnalytics').checked;
-                    const marketing = document.getElementById('cookieMarketing').checked;
+                    const analytics = document.getElementById('cookieAnalytics')?.checked ?? true;
+                    const marketing = document.getElementById('cookieMarketing')?.checked ?? true;
                     saveConsentChoice(analytics, marketing);
                 }
             });
@@ -657,45 +604,22 @@
 
     @stack('scripts')
 
-    <!-- Smart Progressive Content & Ad Observer (rootMargin: 300px 0px) -->
+    <!-- Progressive Advertisement Observer (rootMargin: 300px 0px) -->
     <script>
     document.addEventListener('DOMContentLoaded', () => {
-        // 1. Progressive Image & Embed Observer (Loads content 300px before user reaches it)
         if ('IntersectionObserver' in window) {
-            const mediaObserver = new IntersectionObserver((entries, observer) => {
-                entries.forEach(entry => {
-                    if (entry.isIntersecting) {
-                        const el = entry.target;
-                        if (el.dataset.src) {
-                            el.src = el.dataset.src;
-                            el.removeAttribute('data-src');
-                        }
-                        if (el.dataset.srcset) {
-                            el.srcset = el.dataset.srcset;
-                            el.removeAttribute('data-srcset');
-                        }
-                        observer.unobserve(el);
-                    }
-                });
-            }, { rootMargin: '300px 0px' });
-
-            document.querySelectorAll('img[data-src], iframe[data-src]').forEach(el => {
-                mediaObserver.observe(el);
-            });
-
-            // 2. Progressive Advertisement Hydration (300px ahead to eliminate CLS & wait time)
             const adObserver = new IntersectionObserver((entries, obs) => {
                 entries.forEach(entry => {
                     if (entry.isIntersecting) {
                         const wrapper = entry.target;
                         obs.unobserve(wrapper);
-                        
+
                         const template = wrapper.querySelector('template');
                         if (template) {
                             const clone = template.content.cloneNode(true);
                             wrapper.replaceChildren(clone);
                         }
-                        
+
                         const adId = wrapper.dataset.adId;
                         if (adId) {
                             fetch(`/ads/track-view/${adId}`)

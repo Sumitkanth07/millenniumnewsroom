@@ -110,6 +110,7 @@ Route::get('/site.webmanifest', function () {
 
 Route::get('/', [FrontendController::class, 'home'])->name('home');
 Route::get('/search', [FrontendController::class, 'search'])->name('search');
+Route::redirect('/category', '/categories', 301)->name('category.index');
 Route::get('/category/{category:slug}', [FrontendController::class, 'category'])->name('category.show');
 Route::get('/categories', [FrontendController::class, 'allCategories'])->name('categories.index');
 Route::get('/sitemap', [FrontendController::class, 'htmlSitemap'])->name('sitemap.page');

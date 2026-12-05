@@ -1,7 +1,30 @@
 @extends('admin.layout')
 
 @section('content')
-<div class="admin-title"><h2>Post Management</h2><a class="btn primary" href="{{ route('admin.blogs.create') }}">New Post</a></div>
+<div class="admin-title" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
+    <h2>Post Management</h2>
+    <a class="btn primary" href="{{ route('admin.blogs.create') }}">New Post</a>
+</div>
+
+<form method="GET" action="{{ route('admin.blogs.index') }}" class="panel" style="padding:14px;margin-bottom:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+    <input type="text" name="q" value="{{ request('q') }}" placeholder="Search title or slug..." style="flex:1 1 220px;padding:8px 10px;border:1px solid #d6ccb8;border-radius:4px;">
+    <select name="category_id" style="padding:8px 10px;border:1px solid #d6ccb8;border-radius:4px;">
+        <option value="">All Categories</option>
+        @foreach(($categories ?? []) as $cat)
+            <option value="{{ $cat->id }}" @selected((string) request('category_id') === (string) $cat->id)>{{ $cat->name }}</option>
+        @endforeach
+    </select>
+    <select name="status" style="padding:8px 10px;border:1px solid #d6ccb8;border-radius:4px;">
+        <option value="">All Statuses</option>
+        <option value="published" @selected(request('status') === 'published')>Published</option>
+        <option value="scheduled" @selected(request('status') === 'scheduled')>Scheduled</option>
+        <option value="draft" @selected(request('status') === 'draft')>Draft</option>
+    </select>
+    <button type="submit" class="btn small">Filter</button>
+    @if(request('q') || request('category_id') || request('status'))
+        <a href="{{ route('admin.blogs.index') }}" class="btn small">Reset</a>
+    @endif
+</form>
 
 <table class="admin-table">
     <thead>
@@ -11,7 +34,7 @@
             <th>Author</th>
             <th>Status</th>
             <th>
-                <a href="{{ route('admin.blogs.index', ['sort' => $currentSort === 'views_desc' ? 'views_asc' : 'views_desc']) }}" style="color: inherit; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;">
+                <a href="{{ route('admin.blogs.index', array_merge(request()->query(), ['sort' => $currentSort === 'views_desc' ? 'views_asc' : 'views_desc'])) }}" style="color: inherit; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;">
                     Views
                     @if($currentSort === 'views_desc')
                         ↓
@@ -57,9 +80,9 @@
                             <button type="submit" class="btn small" style="background-color: var(--secondaryColor, #c79a2b) !important; color: #fff !important;">Reset</button>
                         </form>
 
-                        <form method="POST" action="{{ route('admin.blogs.destroy', $blog) }}" style="display: inline;">
+                        <form method="POST" action="{{ route('admin.blogs.destroy', $blog) }}" style="display: inline;" onsubmit="return confirm('Are you sure you want to delete this post?');">
                             @csrf @method('DELETE')
-                            <button class="btn small danger" onsubmit="return confirm('Are you sure you want to delete this post?');">Delete</button>
+                            <button class="btn small danger">Delete</button>
                         </form>
                     </div>
                 </td>

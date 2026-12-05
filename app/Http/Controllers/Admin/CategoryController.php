@@ -25,7 +25,7 @@ class CategoryController extends Controller
     public function store(Request $request)
     {
         $data = $this->validated($request);
-        $data['slug'] = Str::slug($data['slug'] ?: $data['name']);
+        $data['slug'] = $this->uniqueSlug(($data['slug'] ?? null) ?: $data['name']);
         $data['is_active'] = $request->boolean('is_active', true);
         if ($request->hasFile('image')) {
             $file = $request->file('image');
@@ -48,8 +48,8 @@ class CategoryController extends Controller
 
     public function update(Request $request, Category $category)
     {
-        $data = $this->validated($request);
-        $data['slug'] = Str::slug($data['slug'] ?: $data['name']);
+        $data = $this->validated($request, $category->id);
+        $data['slug'] = $this->uniqueSlug(($data['slug'] ?? null) ?: $data['name'], $category->id);
         $data['is_active'] = $request->boolean('is_active');
         if ($request->hasFile('image')) {
             $file = $request->file('image');
@@ -72,11 +72,16 @@ class CategoryController extends Controller
         return back()->with('status', 'Category deleted.');
     }
 
-    private function validated(Request $request): array
+    private function validated(Request $request, ?int $ignoreId = null): array
     {
+        $parentRules = ['nullable', 'exists:categories,id'];
+        if ($ignoreId) {
+            $parentRules[] = \Illuminate\Validation\Rule::notIn([$ignoreId]);
+        }
+
         return $request->validate([
             'name' => ['required', 'string', 'max:120'],
-            'parent_id' => ['nullable', 'exists:categories,id'],
+            'parent_id' => $parentRules,
             'slug' => ['nullable', 'string', 'max:140'],
             'image' => ['nullable', 'image', 'max:1024'],
             'description' => ['nullable', 'string'],
@@ -84,5 +89,21 @@ class CategoryController extends Controller
             'meta_description' => ['nullable', 'string'],
             'sort_order' => ['nullable', 'integer', 'min:0'],
         ]);
+    }
+
+    private function uniqueSlug(string $value, ?int $ignoreId = null): string
+    {
+        $base = Str::slug($value) ?: 'category';
+        $slug = $base;
+        $count = 2;
+
+        while (Category::where('slug', $slug)
+            ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
+            ->exists()) {
+            $slug = "{$base}-{$count}";
+            $count++;
+        }
+
+        return $slug;
     }
 }

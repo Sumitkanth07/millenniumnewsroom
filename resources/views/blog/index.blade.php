@@ -17,18 +17,21 @@
     <div class="card-grid">
 
         @foreach($blogs as $blog)
-
+            @php
+                $blogThumb = $blog->getThumbnailUrl();
+            @endphp
             <article class="card">
 
-                @if($blog->featured_image || $blog->image)
+                @if($blogThumb)
 
                     <img 
                         class="thumb"
-                        src="{{ $blog->getThumbnailUrl() }}"
-                        alt="{{ $blog->title }}"
+                        src="{{ $blogThumb }}"
+                        alt="{{ $blog->featured_image_alt ?: $blog->title }}"
                         width="400"
                         height="225"
-                        loading="lazy">
+                        loading="lazy"
+                        decoding="async">
 
                 @endif
 

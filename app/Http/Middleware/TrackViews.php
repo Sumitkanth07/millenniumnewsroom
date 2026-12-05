@@ -21,8 +21,18 @@ class TrackViews
             return $response;
         }
 
-        // Do not track admin panel, ajax requests, or testing environments
-        if ($request->is('admin*') || $request->ajax() || app()->environment('testing')) {
+        // Do not track admin panel, ajax requests, static/crawler endpoints, or testing environments
+        if (
+            $request->is('admin*', 'ads/*', 'sitemap*', 'news-sitemap*', 'robots.txt', 'llms.txt', 'site.webmanifest', 'favicon*', 'up')
+            || $request->ajax()
+            || app()->environment('testing')
+        ) {
+            return $response;
+        }
+
+        // Do not track known bots/crawlers
+        $userAgent = (string) $request->userAgent();
+        if ($userAgent !== '' && preg_match('/bot|crawl|spider|slurp|facebookexternalhit|twitterbot|linkedinbot|whatsapp|lighthouse|pagespeed|curl|wget/i', $userAgent)) {
             return $response;
         }
 
@@ -34,14 +44,13 @@ class TrackViews
         // Extract blog ID from path segments
         $segments = $request->segments();
         $blogId = null;
-        if (count($segments) === 2 && !in_array($segments[0], ['page', 'author', 'admin', 'login', 'blog'], true)) {
+        if (count($segments) === 2 && !in_array($segments[0], ['page', 'author', 'admin', 'login', 'blog', 'category', 'newsletter'], true)) {
             $blogSlug = $segments[1];
             $blogModel = Blog::where('slug', $blogSlug)->first();
             $blogId = $blogModel ? $blogModel->id : null;
         }
 
-        $ipHash = md5($request->ip());
-        $userAgent = $request->userAgent();
+        $ipHash = md5((string) $request->ip());
         $now = now();
 
         if ($blogId) {
@@ -65,9 +74,6 @@ class TrackViews
                 DB::table('blogs')
                     ->where('id', $blogId)
                     ->increment('views_count');
-
-                // Clear dashboard cache
-                Cache::forget('admin.dashboard.payload');
             }
         } else {
             // General website view (non-post page: home, category, etc.)
@@ -86,9 +92,6 @@ class TrackViews
                     'user_agent' => $userAgent,
                     'viewed_at' => $now,
                 ]);
-
-                // Clear dashboard cache
-                Cache::forget('admin.dashboard.payload');
             }
         }
 

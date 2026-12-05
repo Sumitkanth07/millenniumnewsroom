@@ -64,6 +64,9 @@ class BrandingController extends Controller
             Setting::setValue($key, $value);
         }
 
+        \Illuminate\Support\Facades\Cache::forget('frontend.home.payload');
+        \Illuminate\Support\Facades\Cache::forget('sitemap.data');
+
         $message = $uploadedLogo
             ? 'Branding saved and logo uploaded successfully.'
             : 'Branding saved successfully.';

@@ -11,7 +11,7 @@ class NewsletterSubscriptionController extends Controller
     public function subscribe(Request $request)
     {
         $validated = $request->validate([
-            'email' => 'required|email:rfc,dns|max:255',
+            'email' => 'required|email:rfc|max:255',
             'name' => 'nullable|string|max:255',
         ]);
 

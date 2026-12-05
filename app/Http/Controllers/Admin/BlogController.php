@@ -18,6 +18,29 @@ class BlogController extends Controller
     {
         $query = Blog::with(['category', 'author']);
 
+        $search = trim((string) $request->query('q'));
+        if ($search !== '') {
+            $query->where(function ($inner) use ($search) {
+                $inner->where('title', 'like', "%{$search}%")
+                    ->orWhere('slug', 'like', "%{$search}%");
+            });
+        }
+
+        if ($request->filled('category_id')) {
+            $query->where('category_id', $request->integer('category_id'));
+        }
+
+        $statusFilter = $request->query('status');
+        if ($statusFilter === 'published') {
+            $query->published();
+        } elseif ($statusFilter === 'scheduled') {
+            $query->where('status', 'scheduled')->whereNotNull('scheduled_at')->where('scheduled_at', '>', now());
+        } elseif ($statusFilter === 'draft') {
+            $query->where('is_published', false)->where(function ($inner) {
+                $inner->whereNull('status')->orWhere('status', '!=', 'scheduled');
+            });
+        }
+
         $sort = $request->query('sort');
         if ($sort === 'views_asc') {
             $query->orderBy('views_count', 'asc');
@@ -30,6 +53,7 @@ class BlogController extends Controller
         return view('admin.blogs.index', [
             'blogs' => $query->paginate(12)->withQueryString(),
             'currentSort' => $sort,
+            'categories' => Category::orderBy('name')->get(['id', 'name']),
         ]);
     }
 
@@ -52,10 +76,8 @@ class BlogController extends Controller
         $data = $this->validated($request);
         $data['user_id'] = $request->user()->id;
         $data['category_id'] = $this->resolveCategory($request, $data['category_id'] ?? null);
-        $data['slug'] = Blog::uniqueSlug($data['slug'] ?: $data['title']);
-        $data['is_published'] = $request->boolean('is_published') || $data['status'] === 'published';
-        $data['published_at'] = $data['is_published'] ? now() : null;
-        $data['status'] = $data['is_published'] ? 'published' : ($data['status'] ?? 'draft');
+        $data['slug'] = Blog::uniqueSlug(($data['slug'] ?? null) ?: $data['title']);
+        $this->applyPublishState($request, $data);
         $data['is_featured'] = $request->boolean('is_featured');
         $data['is_breaking'] = $request->boolean('is_breaking');
         $data['is_trending'] = $request->boolean('is_trending');
@@ -68,7 +90,7 @@ class BlogController extends Controller
         $this->syncTags($blog, $request->input('tags'));
         $this->clearPublishingCaches();
 
-        if ($blog->is_published) {
+        if ($blog->isPubliclyVisible()) {
             SendNewPostNotificationJob::dispatch($blog);
         }
 
@@ -82,25 +104,23 @@ class BlogController extends Controller
 
     public function update(Request $request, Blog $blog)
     {
-        $wasPublished = (bool) $blog->is_published;
+        $wasVisible = $blog->isPubliclyVisible();
         $data = $this->validated($request);
         $data['category_id'] = $this->resolveCategory($request, $data['category_id'] ?? null);
-        $data['slug'] = Blog::uniqueSlug($data['slug'] ?: $data['title'], $blog->id);
-        $data['is_published'] = $request->boolean('is_published') || $data['status'] === 'published';
-        $data['published_at'] = $data['is_published'] ? ($blog->published_at ?: now()) : null;
-        $data['status'] = $data['is_published'] ? 'published' : ($data['status'] ?? 'draft');
+        $data['slug'] = Blog::uniqueSlug(($data['slug'] ?? null) ?: $data['title'], $blog->id);
+        $this->applyPublishState($request, $data, $blog);
         $data['is_featured'] = $request->boolean('is_featured');
         $data['is_breaking'] = $request->boolean('is_breaking');
         $data['is_trending'] = $request->boolean('is_trending');
         $data['reading_time'] = $this->readingTime($data['content']);
-        unset($data['new_category_parent_id'], $data['remove_gallery_images']);
+        unset($data['new_category_name'], $data['new_category_parent_id'], $data['remove_gallery_images']);
 
         $this->storeImages($request, $data, $blog);
         $blog->update($data);
         $this->syncTags($blog, $request->input('tags'));
         $this->clearPublishingCaches();
 
-        if (!$wasPublished && $blog->is_published) {
+        if (! $wasVisible && $blog->isPubliclyVisible()) {
             SendNewPostNotificationJob::dispatch($blog);
         }
 
@@ -271,9 +291,61 @@ class BlogController extends Controller
         $blog->updateQuietly(['tags_cache' => $names->implode(', ')]);
     }
 
+    private function applyPublishState(Request $request, array &$data, ?Blog $existing = null): void
+    {
+        $requestedStatus = $data['status'] ?? null;
+
+        if ($requestedStatus === 'scheduled' && ! empty($data['scheduled_at'])) {
+            $scheduledAt = \Illuminate\Support\Carbon::parse($data['scheduled_at']);
+            $data['scheduled_at'] = $scheduledAt;
+            $data['published_at'] = $scheduledAt;
+            if ($scheduledAt->isFuture()) {
+                $data['is_published'] = false;
+                $data['status'] = 'scheduled';
+            } else {
+                $data['is_published'] = true;
+                $data['status'] = 'published';
+            }
+
+            return;
+        }
+
+        if ($requestedStatus === 'published' || ($requestedStatus !== 'draft' && $request->boolean('is_published')) || ($requestedStatus === 'draft' && $request->boolean('is_published') && ! $existing)) {
+            $data['is_published'] = true;
+            $data['status'] = 'published';
+            $data['published_at'] = $existing?->published_at ?: now();
+            $data['scheduled_at'] = null;
+
+            return;
+        }
+
+        if ($request->boolean('is_published') && $existing && $existing->is_published) {
+            $data['is_published'] = true;
+            $data['status'] = 'published';
+            $data['published_at'] = $existing->published_at ?: now();
+            $data['scheduled_at'] = null;
+
+            return;
+        }
+
+        $data['is_published'] = false;
+        $data['status'] = 'draft';
+        $data['published_at'] = null;
+        $data['scheduled_at'] = null;
+    }
+
     private function clearPublishingCaches(): void
     {
-        Cache::forget('admin.dashboard.payload');
-        Cache::forget('frontend.home.payload');
+        foreach ([
+            'admin.dashboard.payload',
+            'frontend.home.payload',
+            'header.nav.categories',
+            'footer.categories.partial',
+            'footer.categories.frontend',
+            'sitemap.data',
+            'sitemap.xml.payload',
+        ] as $key) {
+            Cache::forget($key);
+        }
     }
 }

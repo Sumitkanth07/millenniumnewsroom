@@ -1,8 +1,0 @@
-User-agent: *
-Allow: /
-Disallow: /admin/
-Disallow: /login
-Disallow: /register
-
-Sitemap: https://millenniumnewsroom.com/sitemap.xml
-Sitemap: https://millenniumnewsroom.com/news-sitemap.xml

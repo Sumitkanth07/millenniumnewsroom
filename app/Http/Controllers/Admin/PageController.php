@@ -22,7 +22,7 @@ class PageController extends Controller
     public function store(Request $request)
     {
         $data = $this->validated($request);
-        $data['slug'] = Str::slug($data['slug'] ?: $data['title']);
+        $data['slug'] = $this->uniqueSlug(($data['slug'] ?? null) ?: $data['title']);
         $data['is_published'] = $request->boolean('is_published', true);
         if ($request->hasFile('banner_image')) {
             $data['banner_image'] = $this->storePublicUpload($request->file('banner_image'));
@@ -39,8 +39,8 @@ class PageController extends Controller
 
     public function update(Request $request, Page $page)
     {
-        $data = $this->validated($request);
-        $data['slug'] = Str::slug($data['slug'] ?: $data['title']);
+        $data = $this->validated($request, $page->id);
+        $data['slug'] = $this->uniqueSlug(($data['slug'] ?? null) ?: $data['title'], $page->id);
         $data['is_published'] = $request->boolean('is_published');
         if ($request->hasFile('banner_image')) {
             $data['banner_image'] = $this->storePublicUpload($request->file('banner_image'));
@@ -64,16 +64,32 @@ class PageController extends Controller
         return back()->with('status', 'Page deleted.');
     }
 
-    private function validated(Request $request): array
+    private function validated(Request $request, ?int $ignoreId = null): array
     {
         return $request->validate([
             'title' => ['required', 'string', 'max:180'],
-            'slug' => ['nullable', 'string', 'max:200', 'unique:pages,slug'.($request->route('page') ? ','.$request->route('page')->id : '')],
+            'slug' => ['nullable', 'string', 'max:200', 'unique:pages,slug'.($ignoreId ? ','.$ignoreId : '')],
             'banner_image' => ['nullable', 'image', 'max:1024'],
             'content' => ['required', 'string'],
             'meta_title' => ['nullable', 'string', 'max:255'],
             'meta_description' => ['nullable', 'string'],
         ]);
+    }
+
+    private function uniqueSlug(string $value, ?int $ignoreId = null): string
+    {
+        $base = Str::slug($value) ?: 'page';
+        $slug = $base;
+        $count = 2;
+
+        while (Page::where('slug', $slug)
+            ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
+            ->exists()) {
+            $slug = "{$base}-{$count}";
+            $count++;
+        }
+
+        return $slug;
     }
 
     private function storePublicUpload($file): string

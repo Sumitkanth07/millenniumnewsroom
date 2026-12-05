@@ -10,7 +10,7 @@
         $rawUrl = $blog->publicUrl();
     @endphp
 
-    <div class="sticky-share" style="display: flex; flex-direction: column; gap: 8px;">
+    <div class="sticky-share">
         <a href="https://www.facebook.com/sharer/sharer.php?u={{ $shareUrl }}" target="_blank" rel="noopener noreferrer" class="btn-share facebook" title="Share on Facebook" aria-label="Share on Facebook">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M22 12c0-5.52-4.48-10-10-10S2 6.48 2 12c0 4.84 3.44 8.87 8 9.8V15H8v-3h2V9.5C10 7.57 11.57 6 13.5 6H16v3h-2c-.55 0-1 .45-1 1v2h3v3h-3v6.95c4.56-.93 8-4.96 8-9.75z"/></svg>
         </a>
@@ -57,11 +57,11 @@
 
         <h1>{{ $blog->title }}</h1>
 
-        <p class="muted">
-            By @if($blog->author)<a href="{{ route('author.show', $blog->author->slug) }}" style="color: #c79a2b; text-decoration: none; font-weight: bold;">{{ $blog->author->name }}</a>@else MILLENNIUM NEWSROOM Desk @endif
+        <p class="muted article-byline">
+            By @if($blog->author)<a href="{{ route('author.show', $blog->author->slug) }}" class="article-byline__link">{{ $blog->author->name }}</a>@else MILLENNIUM NEWSROOM Desk @endif
             &middot;
-            Published: {{ optional($blog->published_at)->format('M d, Y h:i A') }}
-            @if($blog->updated_at && $blog->updated_at->gt($blog->published_at->addMinutes(5)))
+            Published: {{ optional($blog->published_at)->format('M d, Y h:i A') ?? optional($blog->created_at)->format('M d, Y h:i A') }}
+            @if($blog->published_at && $blog->updated_at && $blog->updated_at->gt($blog->published_at->copy()->addMinutes(5)))
                 &middot; Updated: {{ $blog->updated_at->format('M d, Y h:i A') }}
             @endif
         </p>
@@ -79,25 +79,22 @@
                 @endif
 
                 <div>
-                    <strong><a href="{{ route('author.show', $blog->author->slug) }}" style="color: #c79a2b; text-decoration: none;">{{ $blog->author->name }}</a></strong>
+                    <strong><a href="{{ route('author.show', $blog->author->slug) }}" class="article-byline__link">{{ $blog->author->name }}</a></strong>
                     <p>{{ $blog->author->bio }}</p>
                 </div>
 
             </div>
         @endif
 
-        @if($blog->featured_image || $blog->image)
-            @php
-                $showImg = $blog->featured_image ?: $blog->image;
-                if ($showImg && !str_starts_with($showImg, 'http') && !str_starts_with($showImg, '/')) {
-                    $showImg = ltrim($showImg, '/');
-                }
-            @endphp
-            <figure>
+        @php
+            $showImgUrl = $blog->getDisplayImageUrl();
+        @endphp
+        @if($showImgUrl)
+            <figure class="article-featured-figure">
 
                 <img 
                     class="article-image"
-                    src="{{ asset($showImg) }}"
+                    src="{{ $showImgUrl }}"
                     alt="{{ $blog->featured_image_alt ?: $blog->title }}"
                     title="{{ $blog->featured_image_title ?: $blog->title }}"
                     width="1200"
@@ -107,7 +104,7 @@
                     decoding="async">
 
                 @if($blog->featured_image_caption)
-                    <figcaption>
+                    <figcaption class="article-featured-caption">
                         {{ $blog->featured_image_caption }}
                     </figcaption>
                 @endif
@@ -119,7 +116,7 @@
         <p class="muted">
             {{ $blog->reading_time }} min read
         </p>
-        <div class="share-row" style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 24px;">
+        <div class="share-row">
             <a href="https://www.facebook.com/sharer/sharer.php?u={{ $shareUrl }}" target="_blank" rel="noopener noreferrer" class="btn-share facebook" title="Share on Facebook" aria-label="Share on Facebook">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M22 12c0-5.52-4.48-10-10-10S2 6.48 2 12c0 4.84 3.44 8.87 8 9.8V15H8v-3h2V9.5C10 7.57 11.57 6 13.5 6H16v3h-2c-.55 0-1 .45-1 1v2h3v3h-3v6.95c4.56-.93 8-4.96 8-9.75z"/></svg>
             </a>
@@ -223,23 +220,34 @@
             @endforeach
         </div>
 
-        <section id="related">
+        <section id="related" class="related-section">
 
             <h2>Related Stories</h2>
 
-            <div class="card-grid">
+            <div class="card-grid related-grid">
 
                 @foreach($relatedPosts as $post)
-
-                    <article class="card">
-
-                        <h3>
-                            <a href="{{ $post->publicUrl() }}">
-                                {{ $post->title }}
+                    @php
+                        $relThumb = $post->getThumbnailUrl();
+                    @endphp
+                    <article class="card related-card">
+                        @if($relThumb)
+                            <a href="{{ $post->publicUrl() }}" class="related-card__thumb">
+                                <img src="{{ $relThumb }}" alt="{{ $post->featured_image_alt ?: $post->title }}" width="400" height="225" loading="lazy" decoding="async">
                             </a>
-                        </h3>
-
-                        <p>{{ $post->excerpt }}</p>
+                        @endif
+                        <div class="related-card__body">
+                            @if($post->category)
+                                <span class="related-card__cat">{{ $post->category->name }}</span>
+                            @endif
+                            <h3>
+                                <a href="{{ $post->publicUrl() }}">
+                                    {{ $post->title }}
+                                </a>
+                            </h3>
+                            <p>{{ \Illuminate\Support\Str::limit($post->excerpt ?: strip_tags((string) $post->content), 95) }}</p>
+                            <small class="related-card__date">{{ optional($post->published_at)->format('M d, Y') }}</small>
+                        </div>
 
                     </article>
 

@@ -22,7 +22,7 @@ class AuthorController extends Controller
     public function store(Request $request)
     {
         $data = $this->validated($request);
-        $data['slug'] = Str::slug($data['slug'] ?: $data['name']);
+        $data['slug'] = $this->uniqueSlug(($data['slug'] ?? null) ?: $data['name']);
         $data['is_active'] = $request->boolean('is_active', true);
         if ($request->hasFile('image')) {
             $file = $request->file('image');
@@ -46,7 +46,7 @@ class AuthorController extends Controller
     public function update(Request $request, Author $author)
     {
         $data = $this->validated($request);
-        $data['slug'] = Str::slug($data['slug'] ?: $data['name']);
+        $data['slug'] = $this->uniqueSlug(($data['slug'] ?? null) ?: $data['name'], $author->id);
         $data['is_active'] = $request->boolean('is_active');
         if ($request->hasFile('image')) {
             $file = $request->file('image');
@@ -78,5 +78,21 @@ class AuthorController extends Controller
             'image' => ['nullable', 'image', 'max:1024'],
             'bio' => ['nullable', 'string'],
         ]);
+    }
+
+    private function uniqueSlug(string $value, ?int $ignoreId = null): string
+    {
+        $base = Str::slug($value) ?: 'author';
+        $slug = $base;
+        $count = 2;
+
+        while (Author::where('slug', $slug)
+            ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
+            ->exists()) {
+            $slug = "{$base}-{$count}";
+            $count++;
+        }
+
+        return $slug;
     }
 }

@@ -38,6 +38,7 @@ class FooterController extends Controller
         }
 
         FooterSetting::current()->update($data);
+        \Illuminate\Support\Facades\Cache::forget('footer.setting.current');
 
         return back()->with('status', 'Footer settings saved successfully.');
     }

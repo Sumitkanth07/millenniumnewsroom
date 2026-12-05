@@ -3,7 +3,15 @@
 @section('content')
 <section class="portal-home">
     @php
-        $sliderPosts = $featuredPosts->concat($topHeadlines)->concat($latestBlogs)->unique('id')->sortByDesc('published_at')->values()->take(5);
+        $sliderPosts = ($heroPosts ?? collect())->isNotEmpty()
+            ? $heroPosts
+            : $featuredPosts->concat($topHeadlines)->concat($latestBlogs)->unique('id')->sortByDesc('published_at')->values()->take(5);
+        $mosaicItems = ($mosaicPosts ?? collect())->isNotEmpty() ? $mosaicPosts : $latestBlogs->take(5);
+        $feedItems = ($feedCards ?? collect())->isNotEmpty()
+            ? $feedCards
+            : $latestBlogs->reject(fn ($p) => $mosaicItems->contains('id', $p->id))->take(4);
+        $picksItems = ($editorPicks ?? collect())->isNotEmpty() ? $editorPicks->take(4) : $topHeadlines->take(4);
+        $popularItems = ($popularPosts ?? collect())->isNotEmpty() ? $popularPosts->take(3) : $mostRead->take(3);
         $sectionEnabled = fn (string $key) => $homepageSections->get($key)?->is_active ?? true;
     @endphp
 
@@ -11,20 +19,17 @@
     <div class="hero-slider" data-slider>
         @foreach($sliderPosts->take(5) as $post)
             @php
-                $heroImage = $post->featured_image ?: $post->image;
-                if ($heroImage && !str_starts_with($heroImage, 'http') && !str_starts_with($heroImage, '/')) {
-                    $heroImage = ltrim($heroImage, '/');
-                }
+                $heroImageUrl = $post->getDisplayImageUrl();
             @endphp
             <article class="hero-slide @if($loop->first) active @endif" data-article-url="{{ $post->publicUrl() }}">
-                @if($heroImage)
+                @if($heroImageUrl)
                     @if($loop->first)
                         @push('head')
-                            <link rel="preload" as="image" href="{{ asset($heroImage) }}">
+                            <link rel="preload" as="image" href="{{ $heroImageUrl }}">
                         @endpush
                     @endif
-                    <img 
-                        src="{{ asset($heroImage) }}"
+                    <img
+                        src="{{ $heroImageUrl }}"
                         alt="{{ $post->featured_image_alt ?: $post->title }}"
                         width="1200"
                         height="500"
@@ -33,7 +38,9 @@
                         decoding="async"
                     >
                 @else
-                    <div class="hero-slide-placeholder" style="position: absolute; inset: 0; background: #14100a; display: grid; place-items: center;"><span style="font-family: Georgia, serif; font-size: 54px; color: #f5da80;">{{ strtoupper(substr($post->category?->name ?? 'MN', 0, 2)) }}</span></div>
+                    <div class="hero-slide-placeholder">
+                        <span>{{ strtoupper(substr($post->category?->name ?? 'MN', 0, 2)) }}</span>
+                    </div>
                 @endif
                 <div class="hero-slide-copy">
                     <span class="badge gold">{{ $post->category?->name ?? 'Featured' }}</span>
@@ -42,10 +49,12 @@
                     @else
                         <h2 class="hero-title"><a href="{{ $post->publicUrl() }}">{{ $post->title }}</a></h2>
                     @endif
-                    <p>{{ \Illuminate\Support\Str::limit($post->excerpt, 140) }}</p>
-                    <div class="banner-meta" style="margin-top: 10px;">
+                    @if($post->excerpt)
+                        <p>{{ \Illuminate\Support\Str::limit($post->excerpt, 145) }}</p>
+                    @endif
+                    <div class="banner-meta hero-meta">
                         <small>{{ optional($post->published_at)->format('M d, Y') }}</small>
-                        <small style="color: #efe5d1;">• {{ $post->reading_time }} min read</small>
+                        <small class="hero-meta-read">&bull; {{ $post->reading_time ?: 3 }} min read</small>
                     </div>
                 </div>
             </article>
@@ -56,289 +65,251 @@
     </div>
     @endif
 
-    <div class="news-shell home-shell" style="padding-top: 10px;">
+    <div class="news-shell home-shell home-shell--tight">
         <x-ad-slot :ads="$ads" placement="header_ad" label="Header responsive ad" />
 
-        <!-- Breaking News / Top Stories & Fresh News -->
-        <section class="spotlight-grid reveal" style="align-items: start;">
-            <div class="top-headlines-panel" style="display: flex; flex-direction: column;">
-                <div class="section-head" style="margin-bottom: 24px;">
+        <!-- Fresh News Feed & Trending Sidebar -->
+        <section class="spotlight-grid reveal">
+            <div class="top-headlines-panel">
+                <div class="section-head section-head--spaced">
                     <div>
                         <p class="eyebrow">Top Stories</p>
-                        <h2 style="font-size: 28px; font-family: Georgia, serif;">Fresh News Feed</h2>
+                        <h2 class="section-title">Fresh News Feed</h2>
                     </div>
-                    <a href="{{ route('search') }}" style="color: #c79a2b; font-weight: bold;">View all</a>
+                    <a href="{{ route('blog.index') }}" class="section-link">View all &rarr;</a>
                 </div>
-                
+
+                @if($mosaicItems->isNotEmpty())
                 <div class="headline-mosaic">
-                    @foreach($latestBlogs->take(5) as $post)
+                    @foreach($mosaicItems as $post)
                         @php
-                            $topImage = $post->featured_image ?: $post->image;
-                            if ($topImage && !str_starts_with($topImage, 'http') && !str_starts_with($topImage, '/')) {
-                                $topImage = ltrim($topImage, '/');
-                            }
+                            $mosaicImg = $loop->first ? ($post->getDisplayImageUrl() ?: $post->getThumbnailUrl()) : $post->getThumbnailUrl();
                         @endphp
                         <article class="mosaic-card @if($loop->first) large @endif">
-                            @if($topImage)
-                                <img src="{{ $loop->first ? asset($topImage) : $post->getThumbnailUrl() }}" alt="{{ $post->title }}" width="800" height="450" loading="lazy" decoding="async">
+                            @if($mosaicImg)
+                                <img src="{{ $mosaicImg }}" alt="{{ $post->featured_image_alt ?: $post->title }}" width="800" height="450" loading="lazy" decoding="async">
+                            @else
+                                <div class="mosaic-placeholder" aria-hidden="true">{{ strtoupper(substr($post->category?->name ?? 'MN', 0, 2)) }}</div>
                             @endif
-                            <div style="background: linear-gradient(transparent, rgba(0,0,0,0.9));">
-                                <span style="background: #c79a2b; color: #1f1a12; padding: 3px 8px; border-radius: 4px; font-size: 10px;">{{ $post->category?->name }}</span>
-                                <h3 style="margin-top: 10px;"><a href="{{ $post->publicUrl() }}">{{ $post->title }}</a></h3>
+                            <div class="mosaic-card__overlay">
+                                <span class="mosaic-card__badge">{{ $post->category?->name ?? 'News' }}</span>
+                                <h3 class="mosaic-card__title"><a href="{{ $post->publicUrl() }}">{{ $post->title }}</a></h3>
                             </div>
                         </article>
                     @endforeach
                 </div>
+                @endif
 
-                @php
-                    $usedMosaicIds = $latestBlogs->take(5)->pluck('id')->toArray();
-                    $remainingBlogs = $latestBlogs->reject(fn($p) => in_array($p->id, $usedMosaicIds))->values();
-
-                    $freshFeedCardsConfig = [
-                        [
-                            'category' => 'BUSINESS',
-                            'default_title' => "India's Economy Shows Strong Growth as Key Sectors Gain Momentum",
-                            'default_excerpt' => "India's business and economic landscape continues to evolve as major sectors record fresh growth and investment opportunities.",
-                            'post' => $remainingBlogs->firstWhere(fn($p) => strtolower($p->category?->name ?? '') === 'business') ?? $remainingBlogs->get(0),
-                        ],
-                        [
-                            'category' => 'TECHNOLOGY',
-                            'default_title' => "AI Is Changing How Businesses Work in the Digital Era",
-                            'default_excerpt' => "From automation to smarter decision-making, artificial intelligence is reshaping modern businesses and digital services.",
-                            'post' => $remainingBlogs->firstWhere(fn($p) => strtolower($p->category?->name ?? '') === 'technology') ?? $remainingBlogs->get(1),
-                        ],
-                        [
-                            'category' => 'SPORTS',
-                            'default_title' => "Major Sports Events Keep Fans Watching Across India",
-                            'default_excerpt' => "From cricket to emerging sporting competitions, athletes and teams continue to create new moments for fans.",
-                            'post' => $remainingBlogs->firstWhere(fn($p) => strtolower($p->category?->name ?? '') === 'sports') ?? $remainingBlogs->get(2),
-                        ],
-                        [
-                            'category' => 'EDUCATION',
-                            'default_title' => "New Education Trends Are Shaping Student Career Choices",
-                            'default_excerpt' => "Students are exploring new courses, skills and career paths as education continues to adapt to changing industry needs.",
-                            'post' => $remainingBlogs->firstWhere(fn($p) => strtolower($p->category?->name ?? '') === 'education') ?? $remainingBlogs->get(3),
-                        ],
-                    ];
-
-                    $usedCardIds = [];
-                @endphp
-
+                @if($feedItems->isNotEmpty())
                 <div class="fresh-feed-cards-grid">
-                    @foreach($freshFeedCardsConfig as $item)
+                    @foreach($feedItems as $post)
                         @php
-                            $p = $item['post'];
-                            $isUnique = $p && !in_array($p->id, $usedMosaicIds) && !in_array($p->id, $usedCardIds);
-                            if ($isUnique) {
-                                $usedCardIds[] = $p->id;
-                                $catName = strtoupper($p->category?->name ?: $item['category']);
-                                $cardTitle = $p->title;
-                                $cardExcerpt = \Illuminate\Support\Str::limit($p->excerpt, 110);
-                                $cardUrl = $p->publicUrl();
-                                $cardDate = optional($p->published_at)->format('M d, Y');
-                            } else {
-                                $catName = $item['category'];
-                                $cardTitle = $item['default_title'];
-                                $cardExcerpt = $item['default_excerpt'];
-                                $cardUrl = route('search') . '?q=' . strtolower($item['category']);
-                                $cardDate = now()->format('M d, Y');
-                            }
+                            $cardThumb = $post->getThumbnailUrl();
                         @endphp
                         <article class="fresh-feed-card">
                             <div>
-                                <span class="card-cat">{{ $catName }}</span>
-                                <h3><a href="{{ $cardUrl }}">{{ $cardTitle }}</a></h3>
-                                <p>{{ $cardExcerpt }}</p>
+                                @if($cardThumb)
+                                    <a href="{{ $post->publicUrl() }}" class="fresh-feed-card__thumb">
+                                        <img src="{{ $cardThumb }}" alt="{{ $post->featured_image_alt ?: $post->title }}" width="400" height="225" loading="lazy" decoding="async">
+                                    </a>
+                                @endif
+                                <span class="card-cat">{{ strtoupper($post->category?->name ?: 'News') }}</span>
+                                <h3><a href="{{ $post->publicUrl() }}">{{ $post->title }}</a></h3>
+                                <p>{{ \Illuminate\Support\Str::limit($post->excerpt ?: strip_tags((string) $post->content), 115) }}</p>
                             </div>
                             <div class="card-meta">
-                                {{ $cardDate }}
+                                <span>{{ optional($post->published_at)->format('M d, Y') }}</span>
+                                <span>&bull; {{ $post->reading_time ?: 3 }} min read</span>
                             </div>
                         </article>
                     @endforeach
                 </div>
+                @endif
             </div>
 
-            <!-- Trending Sidebar -->
-            <aside class="sidebar active-sidebar" style="background: rgba(255,255,255,0.6); padding: 24px; border-radius: 12px; border: 1px solid rgba(199,154,43,0.2);">
-                <h2 style="font-size: 22px; font-family: Georgia, serif; border-bottom: 2px solid #c79a2b; padding-bottom: 10px; margin-bottom: 20px;">Trending Now</h2>
-                @foreach($mostRead->take(5) as $post)
-                    <a class="trend" href="{{ $post->publicUrl() }}" style="border-bottom: 1px solid rgba(199,154,43,0.1); padding: 14px 0;">
-                        <strong style="font-size: 32px; opacity: 0.8;">{{ $loop->iteration }}</strong>
-                        <span style="font-size: 16px; line-height: 1.4;">
-                            {{ $post->title }}
-                            <small style="margin-top: 6px;">{{ $post->reading_time }} min read</small>
-                        </span>
-                    </a>
-                @endforeach
-                
-                <div style="margin-top: 30px;">
+            <!-- Trending & Briefing Sidebar -->
+            <aside class="sidebar active-sidebar home-sidebar">
+                <h2 class="sidebar-title">Trending Now</h2>
+                <div class="sidebar-trend-list">
+                    @foreach($mostRead->take(5) as $post)
+                        <a class="trend sidebar-trend-item" href="{{ $post->publicUrl() }}">
+                            <strong class="sidebar-trend-rank">{{ $loop->iteration }}</strong>
+                            <span class="sidebar-trend-body">
+                                <span class="sidebar-trend-title">{{ $post->title }}</span>
+                                <small class="sidebar-trend-meta">{{ $post->category?->name ?? 'News' }} &bull; {{ $post->reading_time ?: 3 }} min read</small>
+                            </span>
+                        </a>
+                    @endforeach
+                </div>
+
+                <div class="sidebar-ad-block">
                     <x-ad-slot :ads="$ads" placement="sidebar_ad" label="Sidebar ad" />
                 </div>
-                
-                <div class="newsletter glass" style="margin-top: 30px; text-align: center; padding: 24px;">
-                    <h3 style="font-family: Georgia, serif;">Stay Updated</h3>
-                    <p class="muted" style="font-size: 14px; margin-bottom: 16px;">Get the latest news and analysis delivered directly to your inbox.</p>
-                    <form action="#" method="POST">
+
+                <div id="newsletter-box" class="newsletter glass newsletter-box">
+                    <h3 class="newsletter-box__title">Stay Updated</h3>
+                    <p class="muted newsletter-box__desc">Get the latest news and analysis delivered directly to your inbox.</p>
+
+                    @if(session('newsletter_status'))
+                        <div class="newsletter-alert newsletter-alert--success" role="status">
+                            {{ session('newsletter_status') }}
+                        </div>
+                    @endif
+                    @error('email')
+                        <div class="newsletter-alert newsletter-alert--error" role="alert">
+                            {{ $message }}
+                        </div>
+                    @enderror
+
+                    <form action="{{ route('newsletter.subscribe') }}" method="POST" class="newsletter-form">
                         @csrf
-                        <input type="email" placeholder="Your email address" required style="width: 100%; padding: 12px; margin-bottom: 12px; border: 1px solid rgba(199,154,43,0.3); border-radius: 6px;">
-                        <button type="submit" class="btn primary" style="width: 100%; padding: 12px; border-radius: 6px; font-weight: bold;">Subscribe</button>
+                        <label class="sr-only" for="home-newsletter-email">Email address</label>
+                        <input id="home-newsletter-email" name="email" type="email" value="{{ old('email') }}" placeholder="Your email address" required class="newsletter-input">
+                        <button type="submit" class="btn primary newsletter-submit">Subscribe</button>
                     </form>
                 </div>
             </aside>
         </section>
 
         <!-- Editor's Picks -->
-        <section class="reveal" style="margin-top: 60px;">
-            <div class="section-head" style="margin-bottom: 24px;">
+        @if($picksItems->isNotEmpty())
+        <section class="reveal home-section">
+            <div class="section-head section-head--spaced">
                 <div>
                     <p class="eyebrow">Featured</p>
-                    <h2 style="font-size: 28px; font-family: Georgia, serif;">Editor's Picks</h2>
+                    <h2 class="section-title">Editor's Picks</h2>
                 </div>
+                <a href="{{ route('blog.index') }}" class="section-link">More stories &rarr;</a>
             </div>
-            <div class="card-grid responsive-grid-4">
-                @foreach($topHeadlines->take(4) as $post)
+            <div class="card-grid responsive-grid-4 picks-grid">
+                @foreach($picksItems as $post)
                     @php
-                        $freshImage = $post->featured_image ?: $post->image;
-                        if ($freshImage && !str_starts_with($freshImage, 'http') && !str_starts_with($freshImage, '/')) {
-                            $freshImage = ltrim($freshImage, '/');
-                        }
+                        $pickImg = $post->getThumbnailUrl();
                     @endphp
-                    <article class="card" style="display: flex; flex-direction: column; height: 100%; padding: 0; overflow: hidden; background: rgba(255,255,255,0.9);">
-                        @if($freshImage)
-                            <a href="{{ $post->publicUrl() }}" style="display: block; height: 200px; overflow: hidden;">
-                                <img src="{{ $post->getThumbnailUrl() }}" alt="{{ $post->title }}" width="400" height="225" style="width: 100%; height: 100%; object-fit: cover; transition: transform 0.4s ease;" loading="lazy" onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'">
-                            </a>
-                        @endif
-                        <div style="padding: 20px; flex: 1; display: flex; flex-direction: column;">
-                            <span style="color: #c79a2b; font-size: 11px; font-weight: 800; text-transform: uppercase;">{{ $post->category?->name }}</span>
-                            <h3 style="margin: 10px 0; font-family: Georgia, serif; font-size: 20px; line-height: 1.3;"><a href="{{ $post->publicUrl() }}">{{ $post->title }}</a></h3>
-                            <p style="font-size: 14px; color: #5c4f3a; margin-bottom: 16px; flex: 1;">{{ \Illuminate\Support\Str::limit($post->excerpt, 80) }}</p>
-                            <small style="color: #8d6a20; font-weight: bold;">{{ optional($post->published_at)->format('M d, Y') }}</small>
+                    <article class="card pick-card">
+                        <a href="{{ $post->publicUrl() }}" class="pick-card__media @unless($pickImg) pick-card__media--placeholder @endunless">
+                            @if($pickImg)
+                                <img src="{{ $pickImg }}" alt="{{ $post->featured_image_alt ?: $post->title }}" width="400" height="225" class="pick-card__img" loading="lazy" decoding="async">
+                            @else
+                                <span>{{ strtoupper(substr($post->category?->name ?? 'MN', 0, 2)) }}</span>
+                            @endif
+                        </a>
+                        <div class="pick-card__body">
+                            <span class="pick-card__cat">{{ $post->category?->name ?? 'News' }}</span>
+                            <h3 class="pick-card__title"><a href="{{ $post->publicUrl() }}">{{ $post->title }}</a></h3>
+                            <p class="pick-card__excerpt">{{ \Illuminate\Support\Str::limit($post->excerpt ?: strip_tags((string) $post->content), 88) }}</p>
+                            <small class="pick-card__date">{{ optional($post->published_at)->format('M d, Y') }}</small>
                         </div>
                     </article>
                 @endforeach
             </div>
         </section>
+        @endif
 
         <!-- Latest by Category -->
-        <section class="reveal" style="margin-top: 60px; padding-top: 40px; border-top: 1px solid rgba(199,154,43,0.2);">
-            <div class="section-head" style="margin-bottom: 30px;">
+        @if($categories->isNotEmpty())
+        <section class="reveal home-section home-section--bordered">
+            <div class="section-head section-head--lg">
                 <div>
                     <p class="eyebrow">Discover</p>
-                    <h2 style="font-size: 28px; font-family: Georgia, serif;">Latest by Category</h2>
+                    <h2 class="section-title">Latest by Category</h2>
                 </div>
+                <a href="{{ route('categories.index') }}" class="section-link">All sections &rarr;</a>
             </div>
-            
+
             <div class="category-showcase-grid cols-{{ min($categories->count(), 6) }}">
                 @foreach($categories as $category)
-                    <div class="category-showcase-card" style="background: rgba(255,255,255,0.6); padding: 24px; border-radius: 12px; border: 1px solid rgba(199,154,43,0.15); display: flex; flex-direction: column; justify-content: space-between; height: 100%;">
-                        <div>
-                            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #c79a2b; padding-bottom: 12px; margin-bottom: 20px;">
-                                <h3 style="font-family: Georgia, serif; font-size: 22px; margin: 0;">{{ $category->name }}</h3>
-                                <a href="{{ route('category.show', $category->slug) }}" style="font-size: 12px; font-weight: bold; color: #c79a2b; text-transform: uppercase;">See All</a>
+                    @if($category->blogs->isNotEmpty())
+                    <div class="category-showcase-card">
+                        <div class="category-showcase-card__inner">
+                            <div class="category-showcase-card__head">
+                                <h3 class="category-showcase-card__title">{{ $category->name }}</h3>
+                                <a href="{{ route('category.show', $category->slug) }}" class="category-showcase-card__more">See All</a>
                             </div>
-                            
-                            @php
-                                $catPosts = $category->blogs;
-                                if ($catPosts->count() < 4) {
-                                    $usedIds = $catPosts->pluck('id')->toArray();
-                                    $catPosts = $catPosts->concat(\App\Models\Blog::fetchWithFallback(4 - $catPosts->count(), $usedIds, $category->id));
-                                }
-                            @endphp
-                            
-                            <div style="display: flex; flex-direction: column; gap: 20px;">
-                                @foreach($catPosts as $post)
+
+                            <div class="category-showcase-list">
+                                @foreach($category->blogs->take(4) as $post)
                                     @php
-                                        $img = $post->featured_image ?: $post->image;
-                                        if ($img && !str_starts_with($img, 'http') && !str_starts_with($img, '/')) {
-                                            $img = ltrim($img, '/');
-                                        }
+                                        $catThumb = $post->getThumbnailUrl();
                                     @endphp
-                                    <div style="display: flex; gap: 16px; align-items: flex-start;">
-                                        @if($img)
-                                            <a href="{{ $post->publicUrl() }}" style="flex: 0 0 90px;">
-                                                <img src="{{ $post->getThumbnailUrl() }}" alt="{{ $post->title }}" width="90" height="70" style="width: 90px; height: 70px; object-fit: cover; border-radius: 8px;" loading="lazy" decoding="async">
+                                    <div class="category-showcase-item">
+                                        @if($catThumb)
+                                            <a href="{{ $post->publicUrl() }}" class="category-showcase-item__thumb">
+                                                <img src="{{ $catThumb }}" alt="{{ $post->featured_image_alt ?: $post->title }}" width="90" height="70" loading="lazy" decoding="async">
                                             </a>
                                         @endif
-                                        <div>
-                                            <h4 style="margin: 0 0 6px 0; font-size: 16px; font-family: Georgia, serif; line-height: 1.3;"><a href="{{ $post->publicUrl() }}">{{ $post->title }}</a></h4>
-                                            <small style="color: #8e7d61; font-size: 12px; font-weight: 600;">{{ optional($post->published_at)->format('M d') }}</small>
+                                        <div class="category-showcase-item__copy">
+                                            <h4><a href="{{ $post->publicUrl() }}">{{ $post->title }}</a></h4>
+                                            <small>{{ optional($post->published_at)->format('M d, Y') }}</small>
                                         </div>
                                     </div>
                                 @endforeach
                             </div>
                         </div>
                     </div>
+                    @endif
                 @endforeach
             </div>
         </section>
+        @endif
 
         <!-- Popular This Week -->
-        <section class="reveal" style="margin-top: 60px;">
-            <div class="section-head" style="margin-bottom: 24px;">
+        @if($popularItems->isNotEmpty())
+        <section class="reveal home-section">
+            <div class="section-head section-head--spaced">
                 <div>
                     <p class="eyebrow">Weekly Top</p>
-                    <h2 style="font-size: 28px; font-family: Georgia, serif;">Popular This Week</h2>
+                    <h2 class="section-title">Popular This Week</h2>
                 </div>
             </div>
-            <div class="fresh-grid responsive-grid-3">
-                @foreach($mostRead->take(3) as $post)
+            <div class="popular-grid">
+                @foreach($popularItems as $post)
                     @php
-                        $freshImage = $post->featured_image ?: $post->image;
-                        if ($freshImage && !str_starts_with($freshImage, 'http') && !str_starts_with($freshImage, '/')) {
-                            $freshImage = ltrim($freshImage, '/');
-                        }
+                        $popThumb = $post->getThumbnailUrl();
                     @endphp
-                    <article class="fresh-card" style="display: flex; flex-direction: column;">
-                        <a class="story-thumb @unless($freshImage) placeholder @endunless" href="{{ $post->publicUrl() }}" style="height: 220px;">
-                            @if($freshImage)
-                                <img src="{{ $post->getThumbnailUrl() }}" alt="{{ $post->title }}" width="400" height="225" loading="lazy" decoding="async">
+                    <article class="fresh-card popular-card">
+                        <a class="story-thumb popular-card__thumb @unless($popThumb) placeholder @endunless" href="{{ $post->publicUrl() }}">
+                            @if($popThumb)
+                                <img src="{{ $popThumb }}" alt="{{ $post->featured_image_alt ?: $post->title }}" width="400" height="225" loading="lazy" decoding="async">
                             @else
                                 <span>{{ strtoupper(substr($post->category?->name ?? 'MN', 0, 2)) }}</span>
                             @endif
                             <b>{{ $post->category?->name ?? 'News' }}</b>
                         </a>
-                        <div class="fresh-copy" style="padding: 24px; flex: 1; display: flex; flex-direction: column;">
-                            <span style="color: #c79a2b; margin-bottom: 8px;">{{ optional($post->published_at)->format('M d, Y') }} &bull; {{ $post->reading_time }} min</span>
-                            <h3 style="font-size: 22px; margin-bottom: 12px;"><a href="{{ $post->publicUrl() }}">{{ $post->title }}</a></h3>
-                            <p style="font-size: 15px; color: #5c4f3a;">{{ \Illuminate\Support\Str::limit($post->excerpt, 100) }}</p>
+                        <div class="fresh-copy popular-card__copy">
+                            <span class="popular-card__meta">{{ optional($post->published_at)->format('M d, Y') }} &bull; {{ $post->reading_time ?: 3 }} min</span>
+                            <h3 class="popular-card__title"><a href="{{ $post->publicUrl() }}">{{ $post->title }}</a></h3>
+                            <p class="popular-card__excerpt">{{ \Illuminate\Support\Str::limit($post->excerpt ?: strip_tags((string) $post->content), 105) }}</p>
                         </div>
                     </article>
                 @endforeach
             </div>
         </section>
+        @endif
 
+        <!-- Explore Sections Quick Strip -->
+        @if(($popularCategories ?? collect())->isNotEmpty())
+        <section class="reveal home-section home-section--bordered">
+            <div class="section-head section-head--spaced">
+                <div>
+                    <p class="eyebrow">Browse Sections</p>
+                    <h2 class="section-title">Explore Coverage</h2>
+                </div>
+                <a href="{{ route('categories.index') }}" class="section-link">Directory &rarr;</a>
+            </div>
+            <div class="explore-cats-grid">
+                @foreach($popularCategories as $cat)
+                    <a href="{{ route('category.show', $cat->slug) }}" class="explore-cat-pill">
+                        <span class="explore-cat-pill__name">{{ $cat->name }}</span>
+                        <span class="explore-cat-pill__count">{{ $cat->blogs_count }} {{ \Illuminate\Support\Str::plural('story', $cat->blogs_count) }}</span>
+                    </a>
+                @endforeach
+            </div>
+        </section>
+        @endif
     </div>
 </section>
 @push('scripts')
-<style>
-/* Scoped Dark Mode Tweaks for Redesign */
-html[data-theme=dark] .sidebar.active-sidebar {
-    background: #18140f !important;
-    border-color: #4a3718 !important;
-}
-html[data-theme=dark] .sidebar.active-sidebar .trend {
-    border-color: rgba(199,154,43,0.15) !important;
-}
-html[data-theme=dark] .sidebar.active-sidebar .newsletter.glass {
-    background: #13100c !important;
-    border-color: #4a3718 !important;
-}
-html[data-theme=dark] .card {
-    background: #18140f !important;
-    border-color: #4a3718 !important;
-}
-html[data-theme=dark] .card p {
-    color: #dac99b !important;
-}
-html[data-theme=dark] section[style*="border-top"] {
-    border-color: #4a3718 !important;
-}
-html[data-theme=dark] section[style*="border-top"] > div > div {
-    background: #18140f !important;
-    border-color: #4a3718 !important;
-}
-</style>
 <script>
 (() => {
     const sliderContainer = document.querySelector('[data-slider]');
@@ -347,15 +318,15 @@ html[data-theme=dark] section[style*="border-top"] > div > div {
     const slides = [...sliderContainer.querySelectorAll('.hero-slide')];
     const prevBtn = sliderContainer.querySelector('[data-slide-prev]');
     const nextBtn = sliderContainer.querySelector('[data-slide-next]');
-    
+
     if (slides.length <= 1) {
         if (prevBtn) prevBtn.style.display = 'none';
         if (nextBtn) nextBtn.style.display = 'none';
         return;
-    } else {
-        if (prevBtn) prevBtn.style.display = 'flex';
-        if (nextBtn) nextBtn.style.display = 'flex';
     }
+
+    if (prevBtn) prevBtn.style.display = 'flex';
+    if (nextBtn) nextBtn.style.display = 'flex';
 
     let index = 0;
     let slideInterval = null;
@@ -366,29 +337,25 @@ html[data-theme=dark] section[style*="border-top"] > div > div {
         slides[index]?.classList.add('active');
     };
 
-    // Click handler on the slide itself (excluding link clicks)
     slides.forEach(slide => {
-        slide.addEventListener('click', (e) => {
+        slide.addEventListener('click', e => {
             if (!e.target.closest('a') && !e.target.closest('button')) {
                 const url = slide.getAttribute('data-article-url');
-                if (url) {
-                    window.location.href = url;
-                }
+                if (url) window.location.href = url;
             }
         });
     });
 
-    nextBtn?.addEventListener('click', (e) => {
+    nextBtn?.addEventListener('click', e => {
         e.stopPropagation();
         show(index + 1);
     });
 
-    prevBtn?.addEventListener('click', (e) => {
+    prevBtn?.addEventListener('click', e => {
         e.stopPropagation();
         show(index - 1);
     });
 
-    // Auto Play with pause-on-hover
     const startAutoPlay = () => {
         if (!slideInterval && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
             slideInterval = setInterval(() => show(index + 1), 6000);
@@ -405,44 +372,35 @@ html[data-theme=dark] section[style*="border-top"] > div > div {
     sliderContainer.addEventListener('mouseenter', stopAutoPlay);
     sliderContainer.addEventListener('mouseleave', startAutoPlay);
 
-    // Touch Swipe support for mobile devices
     let touchStartX = 0;
-    let touchEndX = 0;
-
-    sliderContainer.addEventListener('touchstart', (e) => {
+    sliderContainer.addEventListener('touchstart', e => {
         touchStartX = e.changedTouches[0].clientX;
     }, { passive: true });
 
-    sliderContainer.addEventListener('touchend', (e) => {
-        touchEndX = e.changedTouches[0].clientX;
+    sliderContainer.addEventListener('touchend', e => {
+        const touchEndX = e.changedTouches[0].clientX;
         const threshold = 55;
-        if (touchEndX < touchStartX - threshold) {
-            show(index + 1); // Swipe left -> Next
-        } else if (touchEndX > touchStartX + threshold) {
-            show(index - 1); // Swipe right -> Prev
-        }
+        if (touchEndX < touchStartX - threshold) show(index + 1);
+        else if (touchEndX > touchStartX + threshold) show(index - 1);
     }, { passive: true });
 
-    // Keyboard support
-    document.addEventListener('keydown', (e) => {
+    document.addEventListener('keydown', e => {
         const rect = sliderContainer.getBoundingClientRect();
-        const isVisible = rect.top < window.innerHeight && rect.bottom >= 0;
-        if (!isVisible) return;
-
-        if (e.key === 'ArrowRight') {
-            show(index + 1);
-        } else if (e.key === 'ArrowLeft') {
-            show(index - 1);
-        }
+        if (rect.top >= window.innerHeight || rect.bottom < 0) return;
+        if (e.key === 'ArrowRight') show(index + 1);
+        else if (e.key === 'ArrowLeft') show(index - 1);
     });
 
     startAutoPlay();
 
-    // Intersection observer for fade/reveal components
     if ('IntersectionObserver' in window) {
         const observer = new IntersectionObserver(entries => {
-            entries.forEach(entry => entry.target.classList.toggle('visible', entry.isIntersecting));
-        }, { threshold: 0.12 });
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add('visible');
+                }
+            });
+        }, { threshold: 0.08 });
         document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
     } else {
         document.querySelectorAll('.reveal').forEach(el => el.classList.add('visible'));

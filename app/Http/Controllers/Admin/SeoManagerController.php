@@ -145,9 +145,12 @@ class SeoManagerController extends Controller
         }
 
         $data = $request->only([
-            'meta_title', 'meta_description', 'meta_keywords', 
+            'meta_title', 'meta_description', 'meta_keywords',
             'canonical_url', 'robots_meta', 'og_title', 'og_description', 'schema_type'
         ]);
+        if (! empty($data['canonical_url'])) {
+            $data['canonical_url'] = app(\App\Services\SeoMetadataService::class)->normalizeCanonicalOverride($data['canonical_url']);
+        }
 
         // Handlers for social image uploads
         if ($request->hasFile('og_image')) {
@@ -195,8 +198,9 @@ class SeoManagerController extends Controller
             }
         }
 
-        // Clear payload caches
         Cache::forget('frontend.home.payload');
+        Cache::forget('sitemap.data');
+        Cache::forget('sitemap.xml.payload');
 
         return redirect()->route('admin.seo.index')->with('status', 'SEO Settings updated successfully.');
     }
@@ -218,6 +222,11 @@ class SeoManagerController extends Controller
     {
         Cache::forget('frontend.home.payload');
         Cache::forget('sitemap_data');
+        Cache::forget('sitemap.data');
+        Cache::forget('sitemap.xml.payload');
+        Cache::forget('header.nav.categories');
+        Cache::forget('footer.categories.frontend');
+        Cache::forget('navigation.items');
         return back()->with('status', 'Sitemap and homepage caches successfully cleared.');
     }
     private function getInventory(): array

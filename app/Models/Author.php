@@ -34,4 +34,16 @@ class Author extends Model
     {
         return Str::slug($name) ?: 'author';
     }
+
+    protected static function booted()
+    {
+        $flushCaches = function () {
+            foreach (['frontend.home.payload', 'admin.dashboard.payload', 'sitemap.data', 'sitemap.xml.payload'] as $key) {
+                \Illuminate\Support\Facades\Cache::forget($key);
+            }
+        };
+
+        static::saved($flushCaches);
+        static::deleted($flushCaches);
+    }
 }

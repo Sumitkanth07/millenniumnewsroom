@@ -26,14 +26,18 @@ class Page extends Model
 
     protected static function booted()
     {
-        static::saved(function ($page) {
-            \Illuminate\Support\Facades\Cache::forget('frontend.home.payload');
-            \Illuminate\Support\Facades\Cache::forget('navigation.items');
-        });
+        $flushCaches = function () {
+            foreach ([
+                'frontend.home.payload',
+                'navigation.items',
+                'sitemap.data',
+                'sitemap.xml.payload',
+            ] as $key) {
+                \Illuminate\Support\Facades\Cache::forget($key);
+            }
+        };
 
-        static::deleted(function ($page) {
-            \Illuminate\Support\Facades\Cache::forget('frontend.home.payload');
-            \Illuminate\Support\Facades\Cache::forget('navigation.items');
-        });
+        static::saved($flushCaches);
+        static::deleted($flushCaches);
     }
 }
