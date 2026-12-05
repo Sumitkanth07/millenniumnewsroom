@@ -1767,3 +1767,275 @@ html[data-theme="dark"] .article-byline__link {
         height: 58px;
     }
 }
+
+/* ==========================================================================
+   Mobile Layout Containment, Stable Initial Render & Uncropped Headlines Fix
+   ========================================================================== */
+.portal-home {
+    overflow: visible !important;
+    width: 100%;
+    max-width: 100%;
+}
+
+.portal-home .home-shell {
+    grid-template-columns: minmax(0, 1fr) !important;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.reveal,
+.reveal.visible {
+    opacity: 1 !important;
+    transform: none !important;
+}
+
+.hero-slider {
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
+    box-sizing: border-box;
+}
+
+.hero-slide,
+.hero-slide-copy {
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.spotlight-grid,
+.content-grid,
+.top-headlines-panel,
+.headline-mosaic,
+.fresh-feed-cards-grid,
+.picks-grid,
+.popular-grid,
+.explore-cats-grid,
+.category-showcase-grid,
+.category-showcase,
+.categories-directory-grid,
+.responsive-grid-auto,
+.responsive-grid-4,
+.responsive-grid-3,
+.fresh-grid,
+.card-grid,
+.related-grid,
+.article-list,
+.home-sidebar,
+.mosaic-card,
+.fresh-feed-card,
+.fresh-feed-card > div,
+.pick-card,
+.popular-card,
+.category-showcase-card,
+.category-showcase-card__inner,
+.category-dir-card,
+.list-card,
+.related-card,
+.fallback-card,
+.card,
+.explore-cat-pill {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.pick-card .pick-card__media,
+.fresh-feed-card .fresh-feed-card__thumb,
+.popular-card .popular-card__thumb,
+.related-card .related-card__thumb,
+.fallback-card .fallback-card__media {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+}
+
+.card img.pick-card__img,
+.pick-card .pick-card__media img,
+.fresh-feed-card .fresh-feed-card__thumb img,
+.popular-card .popular-card__thumb img,
+.related-card .related-card__thumb img,
+.fallback-card .fallback-card__media img {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100% !important;
+    display: block;
+    object-fit: cover;
+}
+
+/* Allow headlines to wrap naturally instead of clipping mid-sentence */
+.card h3 a,
+.fresh-copy h3 a,
+.mosaic-card h3 a,
+.fresh-feed-card h3 a,
+.pick-card__title a,
+.popular-card__title a,
+.category-showcase-item__copy h4 a,
+.list-card h3 a {
+    display: inline !important;
+    -webkit-line-clamp: unset !important;
+    -webkit-box-orient: initial !important;
+    overflow: visible !important;
+    text-overflow: initial !important;
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+
+.categories-directory-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+}
+
+.responsive-grid-auto {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+}
+
+.card-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+}
+
+.section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+@media (max-width: 1024px) {
+    .picks-grid,
+    .popular-grid,
+    .explore-cats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 900px) {
+    .spotlight-grid,
+    .content-grid,
+    .article-layout,
+    .headline-mosaic,
+    .fresh-feed-cards-grid,
+    .category-showcase,
+    .pill-grid,
+    .sitemap-grid,
+    .fresh-grid {
+        grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    .sidebar,
+    .home-sidebar,
+    .active-sidebar {
+        position: static !important;
+        border-left: 0 !important;
+        padding-left: 0 !important;
+        width: 100% !important;
+    }
+
+    .mosaic-card,
+    .mosaic-card.large {
+        grid-column: auto !important;
+        grid-row: auto !important;
+        min-height: 240px !important;
+    }
+}
+
+@media (max-width: 760px) {
+    .portal-home .home-shell,
+    .news-shell {
+        width: calc(100% - 24px) !important;
+        max-width: calc(100% - 24px) !important;
+    }
+
+    .picks-grid,
+    .popular-grid,
+    .related-grid,
+    .explore-cats-grid,
+    .list-card,
+    .search-panel,
+    .category-showcase-grid {
+        grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    .hero-slider {
+        min-height: 400px !important;
+    }
+
+    .hero-slide-copy {
+        width: calc(100% - 32px) !important;
+        margin: 0 auto 48px !important;
+    }
+
+    .hero-slide h1,
+    .hero-slide .hero-title {
+        font-size: clamp(24px, 7vw, 34px) !important;
+        line-height: 1.15 !important;
+    }
+
+    .hero-slide p {
+        font-size: 15px !important;
+        line-height: 1.45 !important;
+    }
+
+    .slider-btn {
+        width: 36px !important;
+        height: 36px !important;
+        font-size: 22px !important;
+        top: auto !important;
+        bottom: 12px !important;
+        transform: none !important;
+    }
+
+    .slider-btn.prev {
+        left: auto !important;
+        right: 56px !important;
+    }
+
+    .slider-btn.next {
+        right: 12px !important;
+    }
+
+    .mosaic-card h3,
+    .mosaic-card.large h3 {
+        font-size: clamp(19px, 5vw, 24px) !important;
+        line-height: 1.2 !important;
+    }
+
+    .mosaic-card__overlay {
+        padding: 14px 16px !important;
+    }
+
+    .fresh-feed-card {
+        padding: 16px !important;
+    }
+
+    .fresh-feed-card h3 {
+        font-size: 17px !important;
+        line-height: 1.32 !important;
+    }
+
+    .page-hero--soft {
+        padding: 26px 16px 22px !important;
+    }
+
+    .article-layout {
+        width: calc(100% - 24px) !important;
+        margin: 18px auto !important;
+        gap: 24px !important;
+    }
+}
+
+@media (max-width: 380px) {
+    .hero-slide-copy {
+        width: calc(100% - 24px) !important;
+        margin: 0 auto 44px !important;
+    }
+
+    .fresh-feed-card,
+    .category-showcase-card,
+    .home-sidebar,
+    .pick-card__body,
+    .popular-card__copy {
+        padding: 14px !important;
+    }
+}

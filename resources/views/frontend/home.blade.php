@@ -393,18 +393,7 @@
 
     startAutoPlay();
 
-    if ('IntersectionObserver' in window) {
-        const observer = new IntersectionObserver(entries => {
-            entries.forEach(entry => {
-                if (entry.isIntersecting) {
-                    entry.target.classList.add('visible');
-                }
-            });
-        }, { threshold: 0.08 });
-        document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
-    } else {
-        document.querySelectorAll('.reveal').forEach(el => el.classList.add('visible'));
-    }
+    document.querySelectorAll('.reveal').forEach(el => el.classList.add('visible'));
 })();
 </script>
 @endpush
