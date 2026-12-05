@@ -171,6 +171,54 @@
             </aside>
         </section>
 
+        <!-- Latest News Feed with Progressive Load More -->
+        @if(($latestFeedPosts ?? collect())->isNotEmpty())
+        <section id="latest-news-section" class="reveal home-section home-section--bordered">
+            <div class="section-head section-head--spaced">
+                <div>
+                    <p class="eyebrow">Newsroom Dispatch</p>
+                    <h2 class="section-title">Latest News</h2>
+                </div>
+                <a href="{{ route('blog.index') }}" class="section-link">All Latest &rarr;</a>
+            </div>
+            <div id="latest-news-grid" class="latest-news-grid">
+                @foreach($latestFeedPosts as $post)
+                    @php
+                        $latestThumb = $post->getThumbnailUrl();
+                    @endphp
+                    <article class="card latest-news-card" data-post-id="{{ $post->id }}">
+                        <a href="{{ $post->publicUrl() }}" class="latest-news-card__media @unless($latestThumb) pick-card__media--placeholder @endunless">
+                            @if($latestThumb)
+                                <img src="{{ $latestThumb }}" alt="{{ $post->featured_image_alt ?: $post->title }}" width="400" height="225" loading="lazy" decoding="async">
+                            @else
+                                <span>{{ strtoupper(substr($post->category?->name ?? 'MN', 0, 2)) }}</span>
+                            @endif
+                        </a>
+                        <div class="latest-news-card__body">
+                            <span class="pick-card__cat">{{ $post->category?->name ?? 'News' }}</span>
+                            <h3 class="latest-news-card__title"><a href="{{ $post->publicUrl() }}">{{ $post->title }}</a></h3>
+                            <p class="latest-news-card__excerpt">{{ \Illuminate\Support\Str::limit($post->excerpt ?: strip_tags((string) $post->content), 110) }}</p>
+                            <small class="pick-card__date">{{ optional($post->published_at)->format('M d, Y') }} &bull; {{ $post->reading_time ?: 3 }} min read</small>
+                        </div>
+                    </article>
+                @endforeach
+            </div>
+            <div class="latest-news-actions">
+                @if(!empty($hasMoreLatest))
+                    <button type="button"
+                            id="loadMoreLatestBtn"
+                            class="btn primary load-more-btn"
+                            data-endpoint="{{ route('home.latest-feed') }}"
+                            data-next-page="2"
+                            data-exclude="{{ implode(',', $latestExcludeIds ?? []) }}">
+                        Load More Stories
+                    </button>
+                @endif
+                <a href="{{ route('blog.index') }}?page=2" class="section-link load-more-archive-link">Browse Full Archive &rarr;</a>
+            </div>
+        </section>
+        @endif
+
         <!-- Editor's Picks -->
         @if($picksItems->isNotEmpty())
         <section class="reveal home-section">
@@ -206,8 +254,105 @@
         </section>
         @endif
 
-        <!-- Latest by Category -->
-        @if($categories->isNotEmpty())
+        <!-- Trending News Showcase -->
+        @if(($trendingPosts ?? collect())->isNotEmpty())
+        <section class="reveal home-section home-section--bordered">
+            <div class="section-head section-head--spaced">
+                <div>
+                    <p class="eyebrow">Most Read</p>
+                    <h2 class="section-title">Trending News</h2>
+                </div>
+                <a href="{{ route('blog.index') }}" class="section-link">Explore Trending &rarr;</a>
+            </div>
+            <div class="trending-showcase-grid">
+                @foreach($trendingPosts->take(6) as $post)
+                    @php
+                        $trendThumb = $post->getThumbnailUrl();
+                    @endphp
+                    <article class="card trending-showcase-card">
+                        <a href="{{ $post->publicUrl() }}" class="trending-showcase-card__media @unless($trendThumb) pick-card__media--placeholder @endunless">
+                            @if($trendThumb)
+                                <img src="{{ $trendThumb }}" alt="{{ $post->featured_image_alt ?: $post->title }}" width="400" height="225" loading="lazy" decoding="async">
+                            @else
+                                <span>{{ strtoupper(substr($post->category?->name ?? 'MN', 0, 2)) }}</span>
+                            @endif
+                        </a>
+                        <div class="trending-showcase-card__body">
+                            <span class="pick-card__cat">{{ $post->category?->name ?? 'News' }}</span>
+                            <h3 class="trending-showcase-card__title"><a href="{{ $post->publicUrl() }}">{{ $post->title }}</a></h3>
+                            <small class="pick-card__date">{{ optional($post->published_at)->format('M d, Y') }} &bull; {{ $post->reading_time ?: 3 }} min read</small>
+                        </div>
+                    </article>
+                @endforeach
+            </div>
+        </section>
+        @endif
+
+        <!-- Flagship Category Spotlights -->
+        @foreach(($spotlightCategories ?? collect()) as $spotCat)
+            @if($spotCat->blogs->isNotEmpty())
+            @php
+                $spotLead = $spotCat->blogs->first();
+                $spotRest = $spotCat->blogs->slice(1, 4);
+                $spotLeadThumb = $spotLead?->getDisplayImageUrl() ?: $spotLead?->getThumbnailUrl();
+            @endphp
+            <section class="reveal home-section home-section--bordered category-spotlight-band">
+                <div class="section-head section-head--spaced">
+                    <div>
+                        <p class="eyebrow">{{ $spotCat->parent ? $spotCat->parent->name . ' Section' : 'Section Focus' }}</p>
+                        <h2 class="section-title">{{ $spotCat->name }}</h2>
+                    </div>
+                    <a href="{{ route('category.show', $spotCat->slug) }}" class="section-link">View All {{ $spotCat->name }} &rarr;</a>
+                </div>
+                <div class="category-spotlight-layout">
+                    @if($spotLead)
+                    <article class="card spotlight-lead-card">
+                        <a href="{{ $spotLead->publicUrl() }}" class="spotlight-lead-card__media @unless($spotLeadThumb) pick-card__media--placeholder @endunless">
+                            @if($spotLeadThumb)
+                                <img src="{{ $spotLeadThumb }}" alt="{{ $spotLead->featured_image_alt ?: $spotLead->title }}" width="800" height="450" loading="lazy" decoding="async">
+                            @else
+                                <span>{{ strtoupper(substr($spotCat->name, 0, 2)) }}</span>
+                            @endif
+                        </a>
+                        <div class="spotlight-lead-card__body">
+                            <span class="pick-card__cat">{{ $spotCat->name }}</span>
+                            <h3 class="spotlight-lead-card__title"><a href="{{ $spotLead->publicUrl() }}">{{ $spotLead->title }}</a></h3>
+                            <p class="spotlight-lead-card__excerpt">{{ \Illuminate\Support\Str::limit($spotLead->excerpt ?: strip_tags((string) $spotLead->content), 160) }}</p>
+                            <small class="pick-card__date">{{ optional($spotLead->published_at)->format('M d, Y') }} &bull; {{ $spotLead->reading_time ?: 3 }} min read</small>
+                        </div>
+                    </article>
+                    @endif
+                    @if($spotRest->isNotEmpty())
+                    <div class="spotlight-companions-list">
+                        @foreach($spotRest as $post)
+                            @php
+                                $compThumb = $post->getThumbnailUrl();
+                            @endphp
+                            <article class="card spotlight-companion-card">
+                                @if($compThumb)
+                                    <a href="{{ $post->publicUrl() }}" class="spotlight-companion-card__thumb">
+                                        <img src="{{ $compThumb }}" alt="{{ $post->featured_image_alt ?: $post->title }}" width="160" height="100" loading="lazy" decoding="async">
+                                    </a>
+                                @endif
+                                <div class="spotlight-companion-card__copy">
+                                    <h4><a href="{{ $post->publicUrl() }}">{{ $post->title }}</a></h4>
+                                    <p>{{ \Illuminate\Support\Str::limit($post->excerpt ?: strip_tags((string) $post->content), 90) }}</p>
+                                    <small class="pick-card__date">{{ optional($post->published_at)->format('M d, Y') }} &bull; {{ $post->reading_time ?: 3 }} min read</small>
+                                </div>
+                            </article>
+                        @endforeach
+                    </div>
+                    @endif
+                </div>
+            </section>
+            @endif
+        @endforeach
+
+        <!-- All Remaining Sections / Latest by Category -->
+        @php
+            $showcaseCats = ($otherCategories ?? collect())->isNotEmpty() ? $otherCategories : $categories;
+        @endphp
+        @if($showcaseCats->isNotEmpty())
         <section class="reveal home-section home-section--bordered">
             <div class="section-head section-head--lg">
                 <div>
@@ -217,14 +362,14 @@
                 <a href="{{ route('categories.index') }}" class="section-link">All sections &rarr;</a>
             </div>
 
-            <div class="category-showcase-grid cols-{{ min($categories->count(), 6) }}">
-                @foreach($categories as $category)
+            <div class="category-showcase-grid cols-{{ min($showcaseCats->count(), 6) }}">
+                @foreach($showcaseCats as $category)
                     @if($category->blogs->isNotEmpty())
                     <div class="category-showcase-card">
                         <div class="category-showcase-card__inner">
                             <div class="category-showcase-card__head">
                                 <h3 class="category-showcase-card__title">{{ $category->name }}</h3>
-                                <a href="{{ route('category.show', $category->slug) }}" class="category-showcase-card__more">See All</a>
+                                <a href="{{ route('category.show', $category->slug) }}" class="category-showcase-card__more">View All</a>
                             </div>
 
                             <div class="category-showcase-list">
@@ -394,6 +539,63 @@
     startAutoPlay();
 
     document.querySelectorAll('.reveal').forEach(el => el.classList.add('visible'));
+
+    const loadMoreBtn = document.getElementById('loadMoreLatestBtn');
+    const latestGrid = document.getElementById('latest-news-grid');
+    if (loadMoreBtn && latestGrid) {
+        const escapeHtml = (str) => String(str || '').replace(/[&<>"']/g, (ch) => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[ch]));
+
+        loadMoreBtn.addEventListener('click', async () => {
+            if (loadMoreBtn.disabled) return;
+            const endpoint = loadMoreBtn.dataset.endpoint;
+            const nextPage = loadMoreBtn.dataset.nextPage || '2';
+            const exclude = loadMoreBtn.dataset.exclude || '';
+            const originalLabel = loadMoreBtn.textContent;
+            loadMoreBtn.disabled = true;
+            loadMoreBtn.textContent = 'Loading...';
+
+            try {
+                const url = `${endpoint}?page=${encodeURIComponent(nextPage)}&exclude=${encodeURIComponent(exclude)}`;
+                const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+                if (!res.ok) throw new Error('Request failed');
+                const payload = await res.json();
+                const items = Array.isArray(payload.items) ? payload.items : [];
+                const seenIds = new Set(exclude.split(',').map(v => v.trim()).filter(Boolean));
+
+                items.forEach(item => {
+                    const idStr = String(item.id);
+                    if (seenIds.has(idStr) || latestGrid.querySelector(`[data-post-id="${idStr}"]`)) return;
+                    seenIds.add(idStr);
+
+                    const article = document.createElement('article');
+                    article.className = 'card latest-news-card';
+                    article.dataset.postId = idStr;
+
+                    const mediaHtml = item.thumbnail
+                        ? `<a href="${escapeHtml(item.url)}" class="latest-news-card__media"><img src="${escapeHtml(item.thumbnail)}" alt="${escapeHtml(item.alt)}" width="400" height="225" loading="lazy" decoding="async"></a>`
+                        : `<a href="${escapeHtml(item.url)}" class="latest-news-card__media pick-card__media--placeholder"><span>${escapeHtml(item.initials)}</span></a>`;
+
+                    article.innerHTML = `${mediaHtml}<div class="latest-news-card__body"><span class="pick-card__cat">${escapeHtml(item.categoryName)}</span><h3 class="latest-news-card__title"><a href="${escapeHtml(item.url)}">${escapeHtml(item.title)}</a></h3><p class="latest-news-card__excerpt">${escapeHtml(item.excerpt)}</p><small class="pick-card__date">${escapeHtml(item.date)} &bull; ${Number(item.readingTime || 3)} min read</small></div>`;
+                    latestGrid.appendChild(article);
+                });
+
+                loadMoreBtn.dataset.exclude = Array.from(seenIds).join(',');
+                loadMoreBtn.dataset.nextPage = String(payload.nextPage || (Number(nextPage) + 1));
+
+                if (!payload.hasMore || items.length === 0) {
+                    loadMoreBtn.remove();
+                } else {
+                    loadMoreBtn.disabled = false;
+                    loadMoreBtn.textContent = originalLabel;
+                }
+            } catch {
+                loadMoreBtn.disabled = false;
+                loadMoreBtn.textContent = originalLabel;
+            }
+        });
+    }
 })();
 </script>
 @endpush

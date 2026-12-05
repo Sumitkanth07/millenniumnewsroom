@@ -167,6 +167,12 @@ class AdminSeoWorkflowTest extends TestCase
             $adminSearch = $this->actingAs($admin)->get('/admin/blogs?q=' . urlencode($headline) . '&status=published');
             $adminSearch->assertStatus(200);
             $this->assertStringContainsString($headline, $adminSearch->getContent());
+
+            // 10. Homepage Load More endpoint returns valid unique items without duplicating exclude IDs
+            $loadMore = $this->getJson('/home/latest-feed?page=2&exclude=' . $publishedBlog->id);
+            $loadMore->assertStatus(200)->assertJsonStructure(['items', 'hasMore', 'nextPage']);
+            $returnedIds = collect($loadMore->json('items'))->pluck('id')->all();
+            $this->assertNotContains($publishedBlog->id, $returnedIds);
         } finally {
             if ($publishedBlog) {
                 $publishedBlog->delete();

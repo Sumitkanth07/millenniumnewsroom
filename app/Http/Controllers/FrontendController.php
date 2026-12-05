@@ -30,6 +30,9 @@ class FrontendController extends Controller
                 'heroPosts' => collect(),
                 'mosaicPosts' => collect(),
                 'feedCards' => collect(),
+                'latestFeedPosts' => collect(),
+                'latestExcludeIds' => [],
+                'hasMoreLatest' => false,
                 'breakingPosts' => collect(),
                 'topHeadlines' => collect(),
                 'latestBlogs' => collect(),
@@ -42,6 +45,8 @@ class FrontendController extends Controller
                 'recommendedPosts' => collect(),
                 'popularTags' => collect(),
                 'categories' => collect(),
+                'spotlightCategories' => collect(),
+                'otherCategories' => collect(),
                 'ads' => collect(),
                 'homepageSections' => collect(),
                 'metaTitle' => 'MILLENNIUM NEWSROOM | Professional News Portal',
@@ -81,8 +86,8 @@ class FrontendController extends Controller
                 $featuredPosts = $featuredPosts->concat(Blog::fetchWithFallback(5 - $featuredPosts->count(), $used));
             }
 
-            // Hero Slider: up to 5 featured/latest stories
-            $heroPosts = $featuredPosts->concat($topHeadlines)->unique('id')->sortByDesc('published_at')->values()->take(5);
+            // Hero Slider: up to 6 featured/latest stories
+            $heroPosts = $featuredPosts->concat($topHeadlines)->unique('id')->sortByDesc('published_at')->values()->take(6);
             $heroIds = $heroPosts->pluck('id')->all();
 
             // Fresh News Feed Mosaic (5 posts): prioritize stories not already shown in Hero Slider
@@ -93,7 +98,7 @@ class FrontendController extends Controller
             }
             $mosaicIds = $mosaicPosts->pluck('id')->all();
 
-            // Fresh News Feed Cards (4 real posts from diverse categories, zero hardcoded fake cards)
+            // Fresh News Feed Cards (4 real posts from diverse categories -> 9 total Fresh News Feed items)
             $usedPrimaryIds = array_unique(array_merge($heroIds, $mosaicIds));
             $feedPool = $latestBlogs->reject(fn ($p) => in_array($p->id, $usedPrimaryIds, true))->values();
             if ($feedPool->count() < 4) {
@@ -103,7 +108,7 @@ class FrontendController extends Controller
             $pickedCategories = [];
             foreach ($feedPool as $candidate) {
                 $catId = $candidate->category_id ?? 0;
-                if (!in_array($catId, $pickedCategories, true)) {
+                if (! in_array($catId, $pickedCategories, true)) {
                     $feedCards->push($candidate);
                     $pickedCategories[] = $catId;
                 }
@@ -114,7 +119,7 @@ class FrontendController extends Controller
             if ($feedCards->count() < 4) {
                 $alreadyFeedIds = $feedCards->pluck('id')->all();
                 foreach ($feedPool as $candidate) {
-                    if (!in_array($candidate->id, $alreadyFeedIds, true)) {
+                    if (! in_array($candidate->id, $alreadyFeedIds, true)) {
                         $feedCards->push($candidate);
                         $alreadyFeedIds[] = $candidate->id;
                     }
@@ -124,6 +129,11 @@ class FrontendController extends Controller
                 }
             }
             $feedCardIds = $feedCards->pluck('id')->all();
+
+            // Dedicated Latest News Feed (initial 8 published chronological articles, supports Load More without repeating)
+            $latestFeedPosts = $latestBlogs->take(8)->values();
+            $latestExcludeIds = $latestFeedPosts->pluck('id')->all();
+            $hasMoreLatest = (clone $published)->whereNotIn('id', $latestExcludeIds)->exists();
 
             // Editor's Picks (4 featured/high-value stories distinct from mosaic where possible)
             $editorPicks = (clone $published)
@@ -141,10 +151,10 @@ class FrontendController extends Controller
                 $editorPicks = $editorPicks->concat(Blog::fetchWithFallback(4 - $editorPicks->count(), $editorPicks->pluck('id')->all()));
             }
 
-            $mostRead = (clone $published)->orderByDesc('views_count')->latest('published_at')->take(5)->get();
-            if ($mostRead->count() < 5) {
+            $mostRead = (clone $published)->orderByDesc('views_count')->latest('published_at')->take(6)->get();
+            if ($mostRead->count() < 6) {
                 $used = $mostRead->pluck('id')->toArray();
-                $mostRead = $mostRead->concat(Blog::fetchWithFallback(5 - $mostRead->count(), $used));
+                $mostRead = $mostRead->concat(Blog::fetchWithFallback(6 - $mostRead->count(), $used));
             }
 
             // Popular This Week: 3 stories distinct from the top mosaic/feed where possible
@@ -176,7 +186,7 @@ class FrontendController extends Controller
             $categoryPostsByCategoryId = Blog::published()
                 ->with(['category', 'author'])
                 ->latest('published_at')
-                ->take(250)
+                ->take(400)
                 ->get([
                     'id',
                     'category_id',
@@ -194,7 +204,7 @@ class FrontendController extends Controller
 
             $categories = $activeCategories->map(function (Category $category) use ($categoryPostsByCategoryId) {
                 $directPosts = $categoryPostsByCategoryId->get($category->id, collect());
-                $category->setRelation('blogs', $directPosts->take(4)->values());
+                $category->setRelation('blogs', $directPosts->take(5)->values());
                 $category->blogs_count = $directPosts->count();
 
                 return $category;
@@ -202,13 +212,38 @@ class FrontendController extends Controller
               ->sortByDesc(fn (Category $category) => $category->blogs->max('published_at')?->timestamp ?? 0)
               ->values();
 
-            $popularCategories = $categories->sortByDesc('blogs_count')->take(8)->values();
+            // Flagship major spotlights (up to 4 populated key editorial categories) + remaining dynamic category showcase
+            $flagshipSlugs = ['business', 'technology', 'india', 'world'];
+            $spotlightCategories = collect();
+            foreach ($flagshipSlugs as $slug) {
+                $match = $categories->firstWhere('slug', $slug);
+                if ($match) {
+                    $spotlightCategories->push($match);
+                }
+            }
+            if ($spotlightCategories->count() < 4) {
+                foreach ($categories as $candidate) {
+                    if (! $spotlightCategories->contains('id', $candidate->id) && $candidate->blogs->count() >= 3) {
+                        $spotlightCategories->push($candidate);
+                    }
+                    if ($spotlightCategories->count() >= 4) {
+                        break;
+                    }
+                }
+            }
+            $spotlightIds = $spotlightCategories->pluck('id')->all();
+            $otherCategories = $categories->reject(fn (Category $cat) => in_array($cat->id, $spotlightIds, true))->values();
+
+            $popularCategories = $categories->sortByDesc('blogs_count')->values();
 
             return [
                 'leadStory' => $leadStory,
                 'heroPosts' => $heroPosts,
                 'mosaicPosts' => $mosaicPosts,
                 'feedCards' => $feedCards,
+                'latestFeedPosts' => $latestFeedPosts,
+                'latestExcludeIds' => $latestExcludeIds,
+                'hasMoreLatest' => $hasMoreLatest,
                 'breakingPosts' => $breakingPosts,
                 'topHeadlines' => $topHeadlines,
                 'latestBlogs' => $latestBlogs,
@@ -221,6 +256,8 @@ class FrontendController extends Controller
                 'popularTags' => Tag::withCount('blogs')->orderByDesc('blogs_count')->take(12)->get(),
                 'popularCategories' => $popularCategories,
                 'categories' => $categories,
+                'spotlightCategories' => $spotlightCategories,
+                'otherCategories' => $otherCategories,
                 'ads' => AdPlacement::where('is_active', true)->get()->keyBy('key'),
                 'metaTitle' => str_ireplace('MILLENNIUM NEWSROOM', 'MILLENNIUM NEWSROOM', Setting::getValue('site_title', 'MILLENNIUM NEWSROOM | Professional News Portal')),
                 'metaDescription' => str_ireplace('MILLENNIUM NEWSROOM', 'MILLENNIUM NEWSROOM', Setting::getValue('meta_description', 'MILLENNIUM NEWSROOM delivers fast, independent coverage of business, markets, technology, healthcare, politics, sports and opinion.')),
@@ -238,6 +275,63 @@ class FrontendController extends Controller
         }
 
         return view('frontend.home', $payload);
+    }
+
+    public function latestFeedMore(Request $request)
+    {
+        $page = max(1, (int) $request->query('page', 1));
+        $perPage = 8;
+
+        $excludeIds = collect(explode(',', (string) $request->query('exclude', '')))
+            ->map(fn ($id) => (int) trim($id))
+            ->filter(fn ($id) => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+
+        $query = Blog::with(['category', 'author'])
+            ->published()
+            ->when($excludeIds !== [], fn ($q) => $q->whereNotIn('id', $excludeIds))
+            ->latest('published_at');
+
+        // Because excluded IDs remove previously shown articles across loads, fetch from offset 0
+        $rows = $query->take($perPage + 1)->get([
+            'id',
+            'category_id',
+            'author_id',
+            'title',
+            'slug',
+            'excerpt',
+            'content',
+            'image',
+            'featured_image',
+            'featured_image_alt',
+            'reading_time',
+            'published_at',
+        ]);
+
+        $hasMore = $rows->count() > $perPage;
+        $items = $rows->take($perPage)->map(function (Blog $post) {
+            return [
+                'id' => $post->id,
+                'title' => $post->title,
+                'url' => $post->publicUrl(),
+                'excerpt' => (string) \Illuminate\Support\Str::limit($post->excerpt ?: strip_tags((string) $post->content), 115),
+                'thumbnail' => $post->getThumbnailUrl(),
+                'alt' => $post->featured_image_alt ?: $post->title,
+                'categoryName' => $post->category?->name ?? 'News',
+                'categoryUrl' => $post->category ? route('category.show', $post->category->slug) : route('blog.index'),
+                'date' => optional($post->published_at)->format('M d, Y') ?? '',
+                'readingTime' => (int) ($post->reading_time ?: 3),
+                'initials' => strtoupper(substr($post->category?->name ?? 'MN', 0, 2)),
+            ];
+        })->values()->all();
+
+        return response()->json([
+            'items' => $items,
+            'hasMore' => $hasMore,
+            'nextPage' => $page + 1,
+        ]);
     }
 
     public function search(Request $request)
